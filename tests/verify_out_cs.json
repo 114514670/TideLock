@@ -1,0 +1,9 @@
+{
+  "aes1": "c393a9de34e8df93f2b80c311dab9b83385ecd2c849b0ae3dc8e99a6a877606b",
+  "aes2": "f3aac36738383f4cd7f5eeb8b986bb527aafe1315e85079dfce894ff0c46dfbe",
+  "drift1": "198dc90dec67860e2f576fafc1f690121fcd6331d7f198d6537a8fff47fca0f7",
+  "drift2": "b7c8f38b51af6781731b44b9e810ed837abbc5684535ed39c8311a54ce144ca4",
+  "driftOutHex": "df21a5ab1189cb1a4ba87c1a8b4c76d571c4d7fc4ce78a72d4953be97866eea6464a85c7642eeef6",
+  "sealB64": "VElERTNDWUgtU0lURS1USURFMy1TAQIDBAUGBwgJCgsMERITFBUWFxgZGhsccPW8YBcKWAO376Hp4P/IWBtI9M43yyMf9cB2XIHgHBJGxwMdRxlRdxqfJiYwOux1VGEP6o/sLEcm1VhyMygDiLAKo6wWrERC",
+  "roundTripOk": true
+}
