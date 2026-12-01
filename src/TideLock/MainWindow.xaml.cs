@@ -26,7 +26,17 @@ namespace TideLock
             var hwnd = new WindowInteropHelper(this).Handle;
             Native.ShowWindow(hwnd, Native.SW_MINIMIZE);
         }
-        void OnClose(object s, RoutedEventArgs e) => Close();
+        // ✕ = 驻留后台（托盘继续守卫；右键托盘退出）
+        static bool _hideTipShown = false;
+        void OnClose(object s, RoutedEventArgs e)
+        {
+            Hide();
+            if (!_hideTipShown)
+            {
+                _hideTipShown = true;
+                (App.Current as App)?.TrayTip("TideLock", "已驻留后台：左键托盘打开，右键退出。解锁弹窗保持秒出。");
+            }
+        }
 
         void OnNavApps(object s, RoutedEventArgs e) => ContentHost.Content = _appsPage;
         void OnNavSettings(object s, RoutedEventArgs e) => ContentHost.Content = new SettingsPage(this);

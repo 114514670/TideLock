@@ -6,6 +6,19 @@
 
         <Border Style="{StaticResource AppCard}">
             <StackPanel>
+                <TextBlock Text="开机自启动（优先驻留）" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Brush.Text}" Margin="0,0,0,4"/>
+                <TextBlock FontSize="12" Foreground="{StaticResource Brush.Text2}" Margin="0,0,0,10" TextWrapping="Wrap"
+                           Text="开机登录时自动驻留后台（无窗口、不占注意力）。双击被锁应用的解锁窗不再等待程序启动，秒出。"/>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="AutoBtn" Style="{StaticResource Btn.Accent}" Content="启用" Click="OnToggleAuto" MinWidth="90"/>
+                    <TextBlock x:Name="AutoState" Text="未启用" FontSize="12" Foreground="{StaticResource Brush.Text2}"
+                               VerticalAlignment="Center" Margin="12,0,0,0"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource AppCard}" Margin="0,0,0,8">
+            <StackPanel>
                 <TextBlock Text="修改主密码" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Brush.Text}" Margin="0,0,0,4"/>
                 <TextBlock Text="主密码用于打开 TideLock 管理器。修改后锁定数据库将重新封印，各应用密码不受影响。"
                            FontSize="12" Foreground="{StaticResource Brush.Text2}" Margin="0,0,0,10" TextWrapping="Wrap"/>

@@ -144,9 +144,9 @@ namespace TideLock
 
         public static TideKeys SubKeys(string password, byte[] salt)
         {
-            byte[] master;
-            using (var pbkdf2 = new Rfc2898DeriveBytes(Encoding.UTF8.GetBytes(password), salt, PBKDF2_ROUNDS, HashAlgorithmName.SHA256))
-                master = pbkdf2.GetBytes(32);
+            // Rfc2898DeriveBytes.Pbkdf2 静态方法（.NET 6+ 通用，无构造废弃警告）
+            byte[] master = Rfc2898DeriveBytes.Pbkdf2(
+                Encoding.UTF8.GetBytes(password), salt, PBKDF2_ROUNDS, HashAlgorithmName.SHA256, 32);
 
             byte[] Sub(string tag)
             {
@@ -181,11 +181,20 @@ namespace TideLock
         }
 
         // AES-256-GCM；输出 = ciphertext||tag（与 WebCrypto 布局一致）
+        static AesGcm CreateGcm(byte[] key)
+        {
+#if NET8_0_OR_GREATER
+            return new AesGcm(key, 16);
+#else
+            return new AesGcm(key);
+#endif
+        }
+
         public static byte[] AesGcmEncrypt(byte[] key, byte[] iv, byte[] plaintext, byte[] aad)
         {
             var ct = new byte[plaintext.Length];
             var tag = new byte[16];
-            using (var gcm = new AesGcm(key))
+            using (var gcm = CreateGcm(key))
                 gcm.Encrypt(iv, plaintext, ct, tag, aad);
             var outB = new byte[ct.Length + 16];
             Buffer.BlockCopy(ct, 0, outB, 0, ct.Length);
@@ -200,7 +209,7 @@ namespace TideLock
             var pt = new byte[ctLen];
             var tag = new byte[16];
             Buffer.BlockCopy(ciphertextAndTag, ctLen, tag, 0, 16);
-            using (var gcm = new AesGcm(key))
+            using (var gcm = CreateGcm(key))
                 gcm.Decrypt(iv, ciphertextAndTag.AsSpan(0, ctLen), tag, pt, aad);
             return pt;
         }

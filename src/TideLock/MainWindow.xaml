@@ -28,7 +28,7 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button Style="{StaticResource Caption.Btn}" Content="—" Click="OnMin" ToolTip="最小化"/>
-                    <Button Style="{StaticResource Caption.Btn}" Content="✕" Click="OnClose" ToolTip="关闭"/>
+                    <Button Style="{StaticResource Caption.Btn}" Content="✕" Click="OnClose" ToolTip="驻留后台（托盘右键退出）"/>
                 </StackPanel>
             </Grid>
 

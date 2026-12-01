@@ -20,6 +20,22 @@ static HKEY OpenTideKey(HKEY root)
     return NULL;
 }
 
+/* 快速通道：TideLock 已驻留后台（开机自启）→ 直接消息转发，解锁窗秒出 */
+static BOOL TryForwardToHost(const WCHAR *selfPath)
+{
+    HWND host = FindWindowW(L"TideLockGuardHostWnd", NULL);
+    if (!host) return FALSE;
+
+    COPYDATASTRUCT cds;
+    cds.dwData = (ULONG_PTR)1;
+    cds.cbData = (int)((wcslen(selfPath) + 1) * sizeof(WCHAR));
+    cds.lpData = (PVOID)selfPath;
+
+    LRESULT ok = SendMessageTimeoutW(host, WM_COPYDATA, (WPARAM)NULL, (LPARAM)&cds,
+                                     SMTO_ABORTIFHUNG, 3000, NULL);
+    return ok != 0;
+}
+
 /* 找 TideLock.exe：HKCU 优先，HKLM 兜底 */
 static BOOL FindTideLock(WCHAR *out, DWORD cap)
 {
@@ -62,6 +78,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show)
         return 2;
     }
 
+    /* 快速通道：驻留宿主在 → 转发后即退；不在 → 走拉起流程 */
+    if (TryForwardToHost(self)) return 0;
+
     WCHAR tide[MAX_PATH * 2];
     if (!FindTideLock(tide, sizeof(tide)))
     {
@@ -80,7 +99,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show)
     /* 拉起 TideLock --guard <self> */
     WCHAR args[MAX_PATH * 4 + 32];
     _snwprintf(args, sizeof(args) / sizeof(WCHAR), L"\"%s\" --guard \"%s\"", tide, self);
-
     STARTUPINFOW si; memset(&si, 0, sizeof(si)); si.cb = sizeof(si);
     PROCESS_INFORMATION pi; memset(&pi, 0, sizeof(pi));
 
