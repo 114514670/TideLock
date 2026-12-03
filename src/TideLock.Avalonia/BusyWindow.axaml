@@ -1,0 +1,17 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TideLock.BusyWindow"
+        Title="请稍候" Icon="/icon.ico"
+        Width="360" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" CanResize="False" ShowInTaskbar="False"
+        SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent">
+    <Border Background="{DynamicResource Brush.Surface}" CornerRadius="24"
+            BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
+            Padding="28,24">
+        <StackPanel Spacing="14" HorizontalAlignment="Center">
+            <ProgressBar IsIndeterminate="True" Width="160" Height="4" CornerRadius="2"/>
+            <TextBlock x:Name="Main" Text="处理中…" Classes="body" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="300"/>
+            <TextBlock Text="潮汐密钥派生 600,000 轮 · 双重 AES-256-GCM" Classes="label" TextAlignment="Center"/>
+        </StackPanel>
+    </Border>
+</Window>

@@ -1,0 +1,24 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="TideLock.AppsPage">
+    <Grid RowDefinitions="Auto,Auto,*" Margin="28,22,24,16">
+        <!-- 标题行 -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="应用保护" Classes="h1"/>
+                <TextBlock x:Name="CountText" Classes="muted" Margin="0,6,0,0"/>
+            </StackPanel>
+            <Button Grid.Column="1" Classes="md3 tonal" Content="添加 EXE" Click="OnBrowse" Margin="0,0,10,0"/>
+            <Button Grid.Column="2" Classes="md3 text" Content="重新扫描" Click="OnRescan"/>
+        </Grid>
+
+        <!-- 搜索 -->
+        <TextBox Grid.Row="1" x:Name="Search" Classes="md3" Watermark="搜索应用…" TextChanged="OnSearch"
+                 Margin="0,0,0,16"/>
+
+        <!-- 列表 -->
+        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="List"/>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

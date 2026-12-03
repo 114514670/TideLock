@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="TideLock.SettingsPage">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="28,22,24,16" Spacing="0">
+            <TextBlock Text="设置" Classes="h1" Margin="0,0,0,16"/>
+
+            <!-- 开机自启 -->
+            <Border Classes="card" Margin="0,0,0,12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="4" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock Text="开机自启动" Classes="title"/>
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="登录时静默驻留后台，双击被锁应用的解锁窗秒出（无需等待程序启动）。"/>
+                        <TextBlock x:Name="AutoState" Classes="label" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" x:Name="AutoSwitch" Classes="md3" VerticalAlignment="Center" OnContent="" OffContent=""
+                            IsCheckedChanged="OnAutoChanged"/>
+                </Grid>
+            </Border>
+
+            <!-- 主密码 -->
+            <Border Classes="card" Margin="0,0,0,12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="4" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock Text="修改主密码" Classes="title"/>
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="主密码用于打开 TideLock 管理器。修改后锁定数据库将重新封印，各应用密码不受影响。"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="md3 tonal" Content="修改" Click="OnChangeMaster" VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
+            <!-- 数据库 -->
+            <Border Classes="card" Margin="0,0,0,12">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="锁定数据库" Classes="title"/>
+                    <TextBlock x:Name="DbInfo" Classes="muted" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="DataDirText" Classes="label" TextWrapping="Wrap" FontFamily="Consolas, monospace"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 驻留说明 -->
+            <Border Classes="tonal">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="后台驻留" Classes="title" Foreground="{DynamicResource Brush.OnSecondaryContainer}"/>
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Foreground="{DynamicResource Brush.OnSecondaryContainer}"
+                               Text="关闭主窗口后 TideLock 会留在通知区域（托盘小锁图标）。左键托盘重新打开，右键托盘完全退出。"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

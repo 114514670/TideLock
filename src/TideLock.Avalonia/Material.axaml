@@ -1,0 +1,276 @@
+<!-- ============================================================
+     Material Design 3（Material You）设计系统
+     色板：MD3 Light 紫色调（与 TideLock 品牌一致）
+     形状：卡片 16~28 / 按钮 full pill(20) / 输入框 12
+     ============================================================ -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Styles.Resources>
+        <!-- ===== MD3 色板 ===== -->
+        <Color x:Key="Md.Primary">#6750A4</Color>
+        <Color x:Key="Md.OnPrimary">#FFFFFF</Color>
+        <Color x:Key="Md.PrimaryContainer">#EADDFF</Color>
+        <Color x:Key="Md.OnPrimaryContainer">#21005D</Color>
+        <Color x:Key="Md.SecondaryContainer">#E8DEF8</Color>
+        <Color x:Key="Md.OnSecondaryContainer">#1D192B</Color>
+        <Color x:Key="Md.Surface">#FEF7FF</Color>
+        <Color x:Key="Md.SurfaceVariant">#E7E0EC</Color>
+        <Color x:Key="Md.OnSurface">#1C1B1F</Color>
+        <Color x:Key="Md.OnSurfaceVariant">#49454F</Color>
+        <Color x:Key="Md.Outline">#79747E</Color>
+        <Color x:Key="Md.OutlineVariant">#CAC4D0</Color>
+        <Color x:Key="Md.Error">#B3261E</Color>
+        <Color x:Key="Md.OnError">#FFFFFF</Color>
+        <Color x:Key="Md.ErrorContainer">#F9DEDC</Color>
+        <Color x:Key="Md.OnErrorContainer">#410E0B</Color>
+        <Color x:Key="Md.Success">#146C2E</Color>
+        <Color x:Key="Md.SuccessContainer">#C4EED0</Color>
+
+        <SolidColorBrush x:Key="Brush.Primary" Color="{StaticResource Md.Primary}"/>
+        <SolidColorBrush x:Key="Brush.OnPrimary" Color="{StaticResource Md.OnPrimary}"/>
+        <SolidColorBrush x:Key="Brush.PrimaryContainer" Color="{StaticResource Md.PrimaryContainer}"/>
+        <SolidColorBrush x:Key="Brush.OnPrimaryContainer" Color="{StaticResource Md.OnPrimaryContainer}"/>
+        <SolidColorBrush x:Key="Brush.SecondaryContainer" Color="{StaticResource Md.SecondaryContainer}"/>
+        <SolidColorBrush x:Key="Brush.OnSecondaryContainer" Color="{StaticResource Md.OnSecondaryContainer}"/>
+        <SolidColorBrush x:Key="Brush.Surface" Color="{StaticResource Md.Surface}"/>
+        <SolidColorBrush x:Key="Brush.SurfaceVariant" Color="{StaticResource Md.SurfaceVariant}"/>
+        <SolidColorBrush x:Key="Brush.OnSurface" Color="{StaticResource Md.OnSurface}"/>
+        <SolidColorBrush x:Key="Brush.OnSurfaceVariant" Color="{StaticResource Md.OnSurfaceVariant}"/>
+        <SolidColorBrush x:Key="Brush.Outline" Color="{StaticResource Md.Outline}"/>
+        <SolidColorBrush x:Key="Brush.OutlineVariant" Color="{StaticResource Md.OutlineVariant}"/>
+        <SolidColorBrush x:Key="Brush.Error" Color="{StaticResource Md.Error}"/>
+        <SolidColorBrush x:Key="Brush.OnError" Color="{StaticResource Md.OnError}"/>
+        <SolidColorBrush x:Key="Brush.ErrorContainer" Color="{StaticResource Md.ErrorContainer}"/>
+        <SolidColorBrush x:Key="Brush.OnErrorContainer" Color="{StaticResource Md.OnErrorContainer}"/>
+        <SolidColorBrush x:Key="Brush.Success" Color="{StaticResource Md.Success}"/>
+        <SolidColorBrush x:Key="Brush.SuccessContainer" Color="{StaticResource Md.SuccessContainer}"/>
+
+        <!-- MD3 字体：Inter（Avalonia 自带）优先，中文回退系统 -->
+        <FontFamily x:Key="Md.Font">Inter, Segoe UI, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif</FontFamily>
+    </Styles.Resources>
+
+    <!-- ===== 排版 ===== -->
+    <Style Selector="TextBlock.h1">
+        <Setter Property="FontSize" Value="28"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+    </Style>
+    <Style Selector="TextBlock.h2">
+        <Setter Property="FontSize" Value="22"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+    </Style>
+    <Style Selector="TextBlock.title">
+        <Setter Property="FontSize" Value="17"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+    </Style>
+    <Style Selector="TextBlock.body">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+    </Style>
+    <Style Selector="TextBlock.muted">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurfaceVariant}"/>
+    </Style>
+    <Style Selector="TextBlock.label">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurfaceVariant}"/>
+    </Style>
+    <Style Selector="Window">
+        <Setter Property="FontFamily" Value="{DynamicResource Md.Font}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.Surface}"/>
+    </Style>
+
+    <!-- ===== Filled 按钮（full pill）===== -->
+    <Style Selector="Button.md3">
+        <Setter Property="Background" Value="{DynamicResource Brush.Primary}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnPrimary}"/>
+        <Setter Property="CornerRadius" Value="20"/>
+        <Setter Property="Padding" Value="24,0"/>
+        <Setter Property="MinHeight" Value="40"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <!-- 覆盖 Fluent 模板的悬停/按下色，保持 MD3 一致 -->
+    <Style Selector="Button.md3:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.Primary}"/>
+        <Setter Property="Opacity" Value="0.92"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnPrimary}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.md3:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.Primary}"/>
+        <Setter Property="Opacity" Value="0.82"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnPrimary}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.md3:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.OnSurface}"/>
+        <Setter Property="Opacity" Value="0.12"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+    </Style>
+
+    <!-- ===== Tonal 按钮（浅紫容器）===== -->
+    <Style Selector="Button.md3.tonal">
+        <Setter Property="Background" Value="{DynamicResource Brush.SecondaryContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSecondaryContainer}"/>
+    </Style>
+    <Style Selector="Button.md3.tonal:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.SecondaryContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSecondaryContainer}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.md3.tonal:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.SecondaryContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSecondaryContainer}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+
+    <!-- ===== Text 按钮 ===== -->
+    <Style Selector="Button.md3.text">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Primary}"/>
+    </Style>
+    <Style Selector="Button.md3.text:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.PrimaryContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnPrimaryContainer}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.md3.text:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.PrimaryContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnPrimaryContainer}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+
+    <!-- ===== Danger 按钮 ===== -->
+    <Style Selector="Button.md3.danger">
+        <Setter Property="Background" Value="{DynamicResource Brush.ErrorContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnErrorContainer}"/>
+    </Style>
+    <Style Selector="Button.md3.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.ErrorContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnErrorContainer}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+
+    <!-- ===== 键盘键（数字键盘）===== -->
+    <Style Selector="Button.keypad">
+        <Setter Property="Background" Value="{DynamicResource Brush.SurfaceVariant}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+        <Setter Property="CornerRadius" Value="30"/>
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style Selector="Button.keypad:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="#DDD4EA"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.keypad:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.SecondaryContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSecondaryContainer}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+
+    <!-- ===== Filled 输入框 ===== -->
+    <Style Selector="TextBox.md3">
+        <Setter Property="Background" Value="{DynamicResource Brush.SurfaceVariant}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource Brush.Primary}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.PrimaryContainer}"/>
+        <Setter Property="CornerRadius" Value="12"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="16,0"/>
+        <Setter Property="MinHeight" Value="48"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="TextAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="TextBox.md3:focus /template/ Border#PART_Border">
+        <Setter Property="IsVisible" Value="False"/>
+    </Style>
+    <Style Selector="TextBox.md3:pointerover /template/ Border#PART_Border">
+        <Setter Property="IsVisible" Value="False"/>
+    </Style>
+
+    <!-- ===== 复选（Switch 由 Fluent 提供，这里只调色）===== -->
+    <Style Selector="ToggleSwitch.md3">
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+
+    <!-- ===== 导航项（NavigationRail 风格）===== -->
+    <Style Selector="ListBoxItem.nav">
+        <Setter Property="Padding" Value="0,10"/>
+        <Setter Property="MinWidth" Value="64"/>
+        <Setter Property="Margin" Value="6,2"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurfaceVariant}"/>
+        <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBoxItem.nav:pressed">
+        <Setter Property="Background" Value="{DynamicResource Brush.SecondaryContainer}"/>
+    </Style>
+    <Style Selector="ListBoxItem.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBoxItem.nav:selected /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.SecondaryContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBoxItem.nav:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Brush.SecondaryContainer}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+
+    <!-- ===== 卡片 ===== -->
+    <Style Selector="Border.card">
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="Background" Value="#FFFFFF"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.OutlineVariant}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="18,14"/>
+        <Setter Property="Margin" Value="0,0,0,10"/>
+    </Style>
+    <Style Selector="Border.tonal">
+        <Setter Property="Background" Value="{DynamicResource Brush.SecondaryContainer}"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="Padding" Value="18,14"/>
+    </Style>
+    <Style Selector="Border.errorBox">
+        <Setter Property="Background" Value="{DynamicResource Brush.ErrorContainer}"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="Padding" Value="16,12"/>
+    </Style>
+
+    <!-- ===== 状态徽章（pill）===== -->
+    <Style Selector="Border.badge">
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="10,3"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- ===== 滚动条细一点 ===== -->
+    <Style Selector="ScrollBar">
+        <Setter Property="AllowAutoHide" Value="True"/>
+    </Style>
+</Styles>

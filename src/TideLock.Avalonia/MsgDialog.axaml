@@ -1,0 +1,22 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TideLock.MsgDialog"
+        Title="TideLock" Width="400" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        SystemDecorations="None" TransparencyLevelHint="Transparent"
+        Background="Transparent">
+    <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
+            BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
+            Padding="24,22">
+        <StackPanel Spacing="16">
+            <TextBlock x:Name="TitleText" Classes="title" TextWrapping="Wrap"/>
+            <TextBlock x:Name="BodyText" Classes="body" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Brush.OnSurfaceVariant}" LineHeight="22"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+                <Button Classes="md3 text" Content="取消" x:Name="CancelBtn" Click="OnCancel" MinWidth="80"/>
+                <Button Classes="md3" Content="确定" Click="OnOk" MinWidth="80"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

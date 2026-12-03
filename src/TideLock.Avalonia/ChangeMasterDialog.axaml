@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TideLock.ChangeMasterDialog"
+        Title="修改主密码" Icon="/icon.ico"
+        Width="440" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" CanResize="False" ShowInTaskbar="False"
+        SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent">
+    <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
+            BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
+            Padding="28,26">
+        <StackPanel Spacing="12">
+            <StackPanel Spacing="4">
+                <TextBlock Text="修改主密码" FontSize="22" FontWeight="Normal" Foreground="{DynamicResource Brush.OnSurface}"/>
+                <TextBlock Classes="muted" Text="锁定数据库将用新密码重新封印；各应用密码不受影响。"/>
+            </StackPanel>
+            <TextBox x:Name="PwOld" Classes="md3" PasswordChar="●" Watermark="当前主密码"/>
+            <TextBox x:Name="Pw1" Classes="md3" PasswordChar="●" Watermark="新主密码（至少 4 位）"/>
+            <TextBox x:Name="Pw2" Classes="md3" PasswordChar="●" Watermark="再次输入新密码"/>
+            <Grid ColumnDefinitions="*,12,*" Margin="0,4,0,0">
+                <Button Classes="md3 text" Content="取消" Click="OnCancel" HorizontalAlignment="Stretch"/>
+                <Button Grid.Column="2" Classes="md3" Content="确认修改" Click="OnOk" HorizontalAlignment="Stretch"/>
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>

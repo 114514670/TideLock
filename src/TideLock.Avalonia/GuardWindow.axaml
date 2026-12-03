@@ -1,0 +1,40 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TideLock.GuardWindow"
+        Title="TideLock 解锁" Icon="/icon.ico"
+        Width="370" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" CanResize="False"
+        SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" Focusable="True"
+        KeyDown="OnKey">
+    <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
+            BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
+            Padding="20,10,20,18">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+            <!-- 关闭 -->
+            <Button Grid.Row="0" Classes="md3 text" Content="✕" Click="OnCancel" FontSize="13"
+                    HorizontalAlignment="Right" MinHeight="32" Padding="12,0" Margin="0,0,-8,0"/>
+
+            <!-- 图标 + 名称 -->
+            <StackPanel Grid.Row="1" HorizontalAlignment="Center" Spacing="6" Margin="0,0,0,0">
+                <Image x:Name="AppIcon" Width="52" Height="52" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="AppName" Text="应用" FontSize="20" FontWeight="Medium"
+                           Foreground="{DynamicResource Brush.OnSurface}" HorizontalAlignment="Center"/>
+                <TextBlock Text="输入密码以解锁" Classes="muted" HorizontalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- 密码圆点 -->
+            <StackPanel Grid.Row="2" x:Name="Dots" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0"/>
+
+            <!-- 状态 -->
+            <TextBlock Grid.Row="3" x:Name="StatusL" Text=" " Classes="muted" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+
+            <!-- 数字键盘 -->
+            <UniformGrid Grid.Row="4" x:Name="Pad" Columns="3" Rows="4" Margin="0,12,0,0"
+                         HorizontalAlignment="Center" Width="288"/>
+
+            <TextBlock Grid.Row="5" Text="TideLock · 退出后自动重新上锁" FontSize="10"
+                       Foreground="{DynamicResource Brush.Outline}" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,21 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TideLock.UnlockStoreWindow"
+        Title="TideLock" Icon="/icon.ico"
+        Width="420" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" CanResize="False" ShowInTaskbar="False"
+        SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent">
+    <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
+            BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
+            Padding="32,28">
+        <StackPanel Spacing="14">
+            <StackPanel Spacing="4">
+                <TextBlock Text="输入主密码" FontSize="24" FontWeight="Normal" Foreground="{DynamicResource Brush.OnSurface}"/>
+                <TextBlock Classes="muted" Text="打开 TideLock 管理器"/>
+            </StackPanel>
+            <TextBox x:Name="Pw" Classes="md3" PasswordChar="●" Watermark="主密码" KeyDown="OnEnter"/>
+            <TextBlock x:Name="Err" Text="密码不正确" Classes="muted" Foreground="{DynamicResource Brush.Error}" IsVisible="False"/>
+            <Button Classes="md3" Content="解锁" Click="OnOk" HorizontalAlignment="Stretch" Margin="0,4,0,0"/>
+        </StackPanel>
+    </Border>
+</Window>

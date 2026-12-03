@@ -1,9 +1,10 @@
 /* ============================================================
-   TideLock Installer —— 原生现代化安装程序（纯 Win32 GDI）
-   - 自绘暗色 Fluent 风界面（Win7~11 兼容）
-   - payload（ZIP）附加在自身尾部:
-       payload/net6/…  payload/net10/…  payload/stub_template.exe
-   - 自动检测系统版本：Win7/8/8.1 → net6；Win10/11 → net10
+   TideLock Installer —— 原生安装程序（纯 Win32 GDI）
+   UI：Material Design 3（Material You）浅色规范
+     - 左侧 NavigationRail（品牌 + 版本）
+     - 右侧内容区：h1 标题 / tonal 卡片 / filled 路径框 / pill 按钮 / MD3 进度
+   - payload（ZIP）附加在自身尾部: payload/net6/… payload/net10/… payload/stub_template.exe
+   - 自动检测系统：Win7/8/8.1 → net6；Win10/11 → net10
    - 用户级安装（HKCU，无需管理员）；--uninstall 卸载
    ============================================================ */
 #define UNICODE
@@ -17,37 +18,46 @@
 #include "miniz.h"
 #include "miniz_zip.h"
 
-#ifdef _MSC_VER
-#pragma comment(lib, "msimg32.lib")
-#endif
+/* ---------------- MD3 色板 ---------------- */
+#define COL_SURFACE    RGB(0xFE,0xF7,0xFF)
+#define COL_RAIL       RGB(0xF3,0xED,0xF7)
+#define COL_CARD       RGB(0xFF,0xFF,0xFF)
+#define COL_PRIMARY    RGB(0x67,0x50,0xA4)
+#define COL_ONPRIMARY  RGB(0xFF,0xFF,0xFF)
+#define COL_PRI_CONT   RGB(0xEA,0xDD,0xFF)
+#define COL_ON_PRI_CONT RGB(0x21,0x00,0x5D)
+#define COL_SEC_CONT   RGB(0xE8,0xDE,0xF8)
+#define COL_ON_SEC_CONT RGB(0x1D,0x19,0x2B)
+#define COL_SURF_VAR   RGB(0xE7,0xE0,0xEC)
+#define COL_ON_SURF    RGB(0x1C,0x1B,0x1F)
+#define COL_ON_SURF_VAR RGB(0x49,0x45,0x4F)
+#define COL_OUTLINE    RGB(0x79,0x74,0x7E)
+#define COL_OUTLINE_VAR RGB(0xCA,0xC4,0xD0)
+#define COL_ERROR      RGB(0xB3,0x26,0x1E)
+#define COL_ERR_CONT   RGB(0xF9,0xDE,0xDC)
+#define COL_ON_ERR_CONT RGB(0x41,0x0E,0x0B)
+#define COL_SUCCESS    RGB(0x14,0x6C,0x2E)
 
-/* ---------------- 主题 ---------------- */
-#define COL_BG        RGB(0x1B,0x1B,0x1E)
-#define COL_CARD      RGB(0x27,0x27,0x2B)
-#define COL_STROKE    RGB(0x3A,0x3A,0x41)
-#define COL_TEXT      RGB(0xF0,0xF0,0xF3)
-#define COL_TEXT2     RGB(0x9E,0x9E,0xA6)
-#define COL_ACC1      RGB(0x7C,0x6C,0xF0)
-#define COL_ACC2      RGB(0x5A,0x8A,0xF0)
-#define COL_OK        RGB(0x3D,0xD6,0x8C)
-#define COL_ERR       RGB(0xF2,0x6D,0x6D)
-
-#define W_MAIN 760
-#define H_MAIN 520
+#define W_MAIN 820
+#define H_MAIN 560
+#define RAIL_W 88
+#define CX (RAIL_W + 40)
+#define RX (W_MAIN - 40)
 #define TRAILER_MAGIC "TLPK1"
 #define TRAILER_SIZE 13
+#define VER_TEXT "v3.0"
 
 enum { PAGE_WELCOME, PAGE_PROGRESS, PAGE_DONE,
        PAGE_U_CONFIRM, PAGE_U_DONE };
 enum { BTN_NONE, BTN_BROWSE, BTN_INSTALL, BTN_CANCEL, BTN_DONE_RUN, BTN_CLOSE,
        BTN_U_YES, BTN_U_NO, CHK_DESKTOP, CHK_FORCE6 };
+enum { PILL_FILLED, PILL_TONAL, PILL_TEXT, PILL_ERROR };
 
 typedef struct { RECT r; int id; const wchar_t *text; } Ctl;
 
 /* ---------------- 全局状态 ---------------- */
 static HWND g_hwnd;
-static HBRUSH g_brBg, g_brCard, g_brStroke;
-static HFONT g_fLogo, g_fTitle, g_fBody, g_fSmall, g_fBtn;
+static HFONT g_fH1, g_fH2, g_fTitle, g_fBody, g_fSmall, g_fLabel, g_fBtn, g_fPct;
 static int g_page = PAGE_WELCOME;
 static Ctl g_ctls[16]; static int g_ctlCount;
 static int g_hover = BTN_NONE;
@@ -64,7 +74,6 @@ static CRITICAL_SECTION g_lock;
 static unsigned char *g_zipBuf = NULL;
 static unsigned long long g_zipLen = 0;
 static unsigned long long g_totalBytes = 0, g_doneBytes = 0;
-static BOOL (WINAPI *g_pGF)(HDC, PTRIVERTEX, ULONG, PVOID, ULONG, ULONG) = NULL;
 static int g_uninstMode = 0;
 static wchar_t g_uninstDir[MAX_PATH * 2] = L"";
 static int g_runAfter = 0;
@@ -91,11 +100,11 @@ static void DetectOS()
         GetVersionExW(&ov);
         vi.dwMajorVersion = ov.dwMajorVersion; vi.dwMinorVersion = ov.dwMinorVersion;
     }
-    if (vi.dwMajorVersion == 10) swprintf(g_osName, 64, L"Windows 10 / 11");
+    if (vi.dwMajorVersion == 10) _snwprintf(g_osName, 64, L"Windows 10 / 11");
     else if (vi.dwMajorVersion == 6 && vi.dwMinorVersion == 3) wcscpy(g_osName, L"Windows 8.1");
     else if (vi.dwMajorVersion == 6 && vi.dwMinorVersion == 2) wcscpy(g_osName, L"Windows 8");
     else if (vi.dwMajorVersion == 6 && vi.dwMinorVersion == 1) wcscpy(g_osName, L"Windows 7");
-    else swprintf(g_osName, 64, L"Windows %lu.%lu", vi.dwMajorVersion, vi.dwMinorVersion);
+    else _snwprintf(g_osName, 64, L"Windows %lu.%lu", vi.dwMajorVersion, vi.dwMinorVersion);
     g_isWin7Class = (vi.dwMajorVersion < 10);
 }
 
@@ -152,8 +161,7 @@ static void U8ToW(const char *s, wchar_t *out, int cap)
     out[n] = 0;
 }
 
-/* 计入安装的文件：选中的运行时组 + payload 根直属文件（stub 模板）。
-   排除未选中的另一套运行时（net6/net10 子目录）——避免双份解压浪费磁盘 */
+/* 计入安装的文件：选中的运行时组 + payload 根直属文件（stub 模板） */
 static int Wanted(const char *name, size_t glen, const char *group)
 {
     if (strncmp(name, group, glen) == 0) return 1;
@@ -250,14 +258,14 @@ static DWORD WINAPI InstallThread(LPVOID arg)
 
     if (!LoadPayload())
     {
-        wcscpy(g_errorMsg, L"安装数据损坏（payload 缺失）。");
+        wcscpy(g_errorMsg, L"安装数据不完整：请重新下载安装包。");
         InterlockedExchange(&g_installDone, -1);
         InvalidateRect(g_hwnd, NULL, FALSE);
         return 1;
     }
     if (!mz_zip_reader_init_mem(&z, g_zipBuf, (size_t)g_zipLen, 0))
     {
-        wcscpy(g_errorMsg, L"安装数据损坏（ZIP 无效）。");
+        wcscpy(g_errorMsg, L"安装数据校验失败：请重新下载安装包。");
         InterlockedExchange(&g_installDone, -1);
         InvalidateRect(g_hwnd, NULL, FALSE);
         return 2;
@@ -268,7 +276,6 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     int failed = 0, count = 0;
     const char *group = g_isWin7Class ? "payload/net6/" : "payload/net10/";
 
-    /* 全局字节数 → 平滑总进度（20%..78% 覆盖解压阶段） */
     g_doneBytes = 0; g_totalBytes = 0;
     int n = (int)mz_zip_reader_get_num_files(&z);
     for (int i = 0; i < n; i++)
@@ -284,7 +291,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
 
     if (failed || count <= 0)
     {
-        _snwprintf(g_errorMsg, 512, L"文件释放失败（失败 %d 项）。请尝试其他目录。", failed);
+        _snwprintf(g_errorMsg, 512, L"有 %d 个文件无法写入。请更换安装位置，或关闭杀毒软件后重试。", failed);
         InterlockedExchange(&g_installDone, -1);
         InvalidateRect(g_hwnd, NULL, FALSE);
         mz_zip_reader_end(&z);
@@ -301,7 +308,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     {
         RegSetValueExW(k, L"InstallDir", 0, REG_SZ, (BYTE *)g_dir, (DWORD)((wcslen(g_dir) + 1) * 2));
         RegSetValueExW(k, L"ExePath", 0, REG_SZ, (BYTE *)exePath, (DWORD)((wcslen(exePath) + 1) * 2));
-        RegSetValueExW(k, L"Version", 0, REG_SZ, (BYTE *)L"1.0.1", 12);
+        RegSetValueExW(k, L"Version", 0, REG_SZ, (BYTE *)L"3.0.0", 12);
         RegCloseKey(k);
     }
     logw(L"注册表已写入");
@@ -330,7 +337,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     {
         RegSetValueExW(k, L"DisplayName", 0, REG_SZ, (BYTE *)L"TideLock 应用锁（潮汐加密）", 52);
         RegSetValueExW(k, L"UninstallString", 0, REG_SZ, (BYTE *)ucmd, (DWORD)((wcslen(ucmd) + 1) * 2));
-        RegSetValueExW(k, L"DisplayVersion", 0, REG_SZ, (BYTE *)L"1.0.1", 12);
+        RegSetValueExW(k, L"DisplayVersion", 0, REG_SZ, (BYTE *)L"3.0.0", 12);
         RegSetValueExW(k, L"Publisher", 0, REG_SZ, (BYTE *)L"cyh", 8);
         RegSetValueExW(k, L"InstallLocation", 0, REG_SZ, (BYTE *)g_dir, (DWORD)((wcslen(g_dir) + 1) * 2));
         RegCloseKey(k);
@@ -359,7 +366,13 @@ static DWORD WINAPI UninstallThread(LPVOID arg)
         _snwprintf(path, 2 * MAX_PATH, L"%s\\TideLock.lnk", path);
         DeleteFileW(path);
     }
-    logw(L"快捷方式已删除");
+    /* 同时清掉自启动项 */
+    {
+        HKEY k;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_WRITE, &k) == ERROR_SUCCESS)
+        { RegDeleteValueW(k, L"TideLock"); RegCloseKey(k); }
+    }
+    logw(L"快捷方式与自启动项已移除");
     InterlockedExchange(&g_progress, 300);
 
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\TideLock");
@@ -381,7 +394,7 @@ static DWORD WINAPI UninstallThread(LPVOID arg)
     return 0;
 }
 
-/* ==================== UI 层 ==================== */
+/* ==================== MD3 绘制层 ==================== */
 
 static void AddCtl(int id, RECT r, const wchar_t *text)
 {
@@ -390,31 +403,33 @@ static void AddCtl(int id, RECT r, const wchar_t *text)
     g_ctlCount++;
 }
 
-static void InitFontAndBrushes()
+static HFONT MkFont(int px, int weight)
 {
-    g_brBg     = CreateSolidBrush(COL_BG);
-    g_brCard   = CreateSolidBrush(COL_CARD);
-    g_brStroke = CreateSolidBrush(COL_STROKE);
-
     HDC dc = GetDC(NULL);
-    int h = -MulDiv(96, GetDeviceCaps(dc, LOGPIXELSY), 96) / 8;   /* 基准 */
-    g_fLogo  = CreateFontW(MulDiv(28, GetDeviceCaps(dc, LOGPIXELSY), 96), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
-                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                           DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    g_fTitle = CreateFontW(MulDiv(19, GetDeviceCaps(dc, LOGPIXELSY), 96), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
-                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                           DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    g_fBody   = CreateFontW(MulDiv(13, GetDeviceCaps(dc, LOGPIXELSY), 96), 0, 0, 0, FW_NORMAL, 0, 0, 0,
-                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                           DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    g_fSmall = CreateFontW(MulDiv(11, GetDeviceCaps(dc, LOGPIXELSY), 96), 0, 0, 0, FW_NORMAL, 0, 0, 0,
-                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                           DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    g_fBtn    = CreateFontW(MulDiv(13, GetDeviceCaps(dc, LOGPIXELSY), 96), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
-                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                           DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    int h = MulDiv(px, GetDeviceCaps(dc, LOGPIXELSY), 72);
     ReleaseDC(NULL, dc);
-    (void)h;
+    return CreateFontW(h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+}
+
+static void InitFonts()
+{
+    g_fH1    = MkFont(28, FW_NORMAL);
+    g_fH2    = MkFont(22, FW_NORMAL);
+    g_fTitle = MkFont(16, FW_SEMIBOLD);
+    g_fBody  = MkFont(14, FW_NORMAL);
+    g_fSmall = MkFont(12, FW_NORMAL);
+    g_fLabel = MkFont(12, FW_MEDIUM);
+    g_fBtn   = MkFont(14, FW_MEDIUM);
+    g_fPct   = MkFont(14, FW_MEDIUM);
+}
+
+static COLORREF Lighten(COLORREF c, int amt)
+{
+    int r = GetRValue(c) + amt, g = GetGValue(c) + amt, b = GetBValue(c) + amt;
+    if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
+    if (r < 0) r = 0; if (g < 0) g = 0; if (b < 0) b = 0;
+    return RGB(r, g, b);
 }
 
 static void Txt(HDC dc, int x, int y, const wchar_t *s, HFONT f, COLORREF c)
@@ -424,156 +439,135 @@ static void Txt(HDC dc, int x, int y, const wchar_t *s, HFONT f, COLORREF c)
     TextOutW(dc, x, y, s, (int)wcslen(s));
 }
 
-/* ---------------- 现代化绘制工具 ---------------- */
-static COLORREF Lighten(COLORREF c, int amt)
+static void TxtR(HDC dc, RECT *box, const wchar_t *s, HFONT f, COLORREF c)
 {
-    int r = GetRValue(c) + amt, g = GetGValue(c) + amt, b = GetBValue(c) + amt;
-    if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
-    return RGB(r, g, b);
+    SelectObject(dc, f); SetTextColor(dc, c); SetBkMode(dc, TRANSPARENT);
+    RECT r = *box;
+    DrawTextW(dc, s, (int)wcslen(s), &r, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 }
 
-static void GradR(HDC dc, LONG l, LONG t, LONG rr, LONG b, COLORREF c1, COLORREF c2)
+/* 圆角矩形（填充 + 可选描边） */
+static void RRect(HDC dc, LONG l, LONG t, LONG rr, LONG b, int rad, COLORREF fill, COLORREF stroke, int strokeW)
 {
-    if (!g_pGF) return;
-    TRIVERTEX vt[2];
-    vt[0].x = l; vt[0].y = t;
-    vt[0].Red = GetRValue(c1) << 8; vt[0].Green = GetGValue(c1) << 8; vt[0].Blue = GetBValue(c1) << 8; vt[0].Alpha = 0;
-    vt[1].x = rr; vt[1].y = b;
-    vt[1].Red = GetRValue(c2) << 8; vt[1].Green = GetGValue(c2) << 8; vt[1].Blue = GetBValue(c2) << 8; vt[1].Alpha = 0;
-    GRADIENT_RECT gr = { 0, 1 };
-    g_pGF(dc, vt, 2, &gr, 1, GRADIENT_FILL_RECT_H);
-}
-
-/* 圆角矩形（填充 + 描边） */
-static void RRect(HDC dc, LONG l, LONG t, LONG rr, LONG b, int rad, HBRUSH fill, COLORREF stroke)
-{
-    HPEN pen = CreatePen(PS_SOLID, 1, stroke);
+    HBRUSH fb = CreateSolidBrush(fill);
+    HPEN pen = strokeW > 0 ? CreatePen(PS_SOLID, strokeW, stroke) : (HPEN)GetStockObject(NULL_PEN);
     HPEN op = (HPEN)SelectObject(dc, pen);
-    HBRUSH ob = (HBRUSH)SelectObject(dc, fill);
-    RoundRect(dc, l, t, rr, b, rad * 2, rad * 2);
-    SelectObject(dc, ob);
-    SelectObject(dc, op);
-    DeleteObject(pen);
+    HBRUSH ob = (HBRUSH)SelectObject(dc, fb);
+    RoundRect(dc, l, t, rr + 1, b + 1, rad * 2, rad * 2);
+    SelectObject(dc, ob); SelectObject(dc, op);
+    DeleteObject(fb);
+    if (strokeW > 0) DeleteObject(pen);
 }
 
-/* 圆角渐变填充（裁剪区实现） */
-static void GradRR(HDC dc, LONG l, LONG t, LONG rr, LONG b, int rad, COLORREF c1, COLORREF c2)
+/* MD3 pill 按钮 */
+static void PillBtn(HDC dc, RECT *r, const wchar_t *text, int kind, int hot)
 {
-    HRGN rgn = CreateRoundRectRgn(l, t, rr + 1, b + 1, rad * 2, rad * 2);
-    int saved = SaveDC(dc);
-    SelectClipRgn(dc, rgn);
-    GradR(dc, l, t, rr, b, c1, c2);
-    RestoreDC(dc, saved);
-    DeleteObject(rgn);
-}
-
-/* 主按钮：圆角渐变 + 悬停提亮 */
-static void DrawAccentBtn(HDC dc, RECT *r, const wchar_t *text, int hot)
-{
-    COLORREF c1 = Lighten(COL_ACC1, hot ? 28 : 0);
-    COLORREF c2 = Lighten(COL_ACC2, hot ? 28 : 0);
-    GradRR(dc, r->left, r->top, r->right, r->bottom, 9, c1, c2);
-    SelectObject(dc, g_fBtn);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(255, 255, 255));
+    COLORREF bg, fg;
+    switch (kind)
+    {
+    case PILL_FILLED: bg = Lighten(COL_PRIMARY, hot ? 14 : 0); fg = COL_ONPRIMARY; break;
+    case PILL_TONAL:  bg = Lighten(COL_SEC_CONT, hot ? -12 : 0); fg = COL_ON_SEC_CONT; break;
+    case PILL_TEXT:   bg = hot ? COL_PRI_CONT : COL_SURFACE; fg = hot ? COL_ON_PRI_CONT : COL_PRIMARY; break;
+    default:          bg = Lighten(COL_ERR_CONT, hot ? -12 : 0); fg = COL_ON_ERR_CONT; break;
+    }
+    int rad = (r->bottom - r->top) / 2;
+    RRect(dc, r->left, r->top, r->right, r->bottom, rad, bg, 0, 0);
+    SelectObject(dc, g_fBtn); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, fg);
     RECT rr = *r;
     DrawTextW(dc, text, (int)wcslen(text), &rr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
-/* 次按钮：圆角卡片 + 悬停高亮 */
-static void DrawCardBtn(HDC dc, RECT *r, const wchar_t *text, int hot, COLORREF fg)
+/* MD3 复选框 */
+static void CheckMd3(HDC dc, RECT *r, int checked, const wchar_t *label, int hot)
 {
-    HBRUSH fill = CreateSolidBrush(hot ? Lighten(COL_CARD, 16) : COL_CARD);
-    RRect(dc, r->left, r->top, r->right, r->bottom, 9, fill, hot ? Lighten(COL_STROKE, 44) : COL_STROKE);
-    DeleteObject(fill);
-    SelectObject(dc, g_fBtn);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, fg);
-    RECT rr = *r;
-    DrawTextW(dc, text, (int)wcslen(text), &rr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-}
-
-/* 复选框：选中态 = 紫底白勾（Win11 风） */
-static void DrawCheck(HDC dc, RECT *r, int checked, const wchar_t *label, int hot)
-{
-    RECT box = { r->left, r->top + 1, r->left + 18, r->top + 19 };
+    int s = 18, top = r->top + 1;
     if (checked)
     {
-        HBRUSH fill = CreateSolidBrush(COL_ACC1);
-        RRect(dc, box.left, box.top, box.right, box.bottom, 4, fill, COL_ACC1);
-        DeleteObject(fill);
-        HPEN pen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        RRect(dc, r->left, top, r->left + s, top + s, 3, COL_PRIMARY, 0, 0);
+        HPEN pen = CreatePen(PS_SOLID, 2, COL_ONPRIMARY);
         HPEN old = (HPEN)SelectObject(dc, pen);
-        MoveToEx(dc, box.left + 4, box.top + 9, NULL);
-        LineTo(dc, box.left + 7, box.top + 13);
-        LineTo(dc, box.left + 14, box.top + 5);
-        SelectObject(dc, old);
-        DeleteObject(pen);
+        MoveToEx(dc, r->left + 4, top + 9, NULL);
+        LineTo(dc, r->left + 8, top + 13);
+        LineTo(dc, r->left + 14, top + 5);
+        SelectObject(dc, old); DeleteObject(pen);
     }
     else
     {
-        RRect(dc, box.left, box.top, box.right, box.bottom, 4, g_brCard, hot ? Lighten(COL_STROKE, 40) : COL_STROKE);
+        RRect(dc, r->left, top, r->left + s, top + s, 3, COL_CARD, hot ? COL_ON_SURF : COL_OUTLINE, 2);
     }
-    Txt(dc, r->left + 26, r->top + 2, label, g_fBody, hot ? COL_TEXT : COL_TEXT2);
+    Txt(dc, r->left + 28, r->top + 2, label, g_fBody, checked ? COL_ON_SURF : COL_ON_SURF_VAR);
 }
 
-/* 胶囊进度条 */
-static void DrawProgress(HDC dc, RECT *r, int pct)
+/* MD3 线性进度 */
+static void ProgressMd3(HDC dc, RECT *r, int pct, COLORREF barColor)
 {
-    int h = r->bottom - r->top, rad = h / 2;
-    RRect(dc, r->left, r->top, r->right, r->bottom, rad, g_brCard, COL_STROKE);
-    LONG fw = (LONG)((LONGLONG)(r->right - r->left - 2) * pct / 1000);
-    if (fw > 2 * rad)
-        GradRR(dc, r->left + 1, r->top + 1, r->left + 1 + fw, r->bottom - 1, rad - 1, COL_ACC1, COL_ACC2);
+    int rad = (r->bottom - r->top) / 2;
+    RRect(dc, r->left, r->top, r->right, r->bottom, rad, COL_SURF_VAR, 0, 0);
+    LONG fw = (LONG)((LONGLONG)(r->right - r->left) * pct / 1000);
+    if (fw > rad * 2)
+        RRect(dc, r->left, r->top, r->left + fw, r->bottom, rad, barColor, 0, 0);
+}
+
+static void Card(HDC dc, LONG l, LONG t, LONG rr, LONG b, COLORREF fill)
+{
+    RRect(dc, l, t, rr, b, 16, fill, COL_OUTLINE_VAR, 1);
+}
+
+/* 左侧 NavigationRail */
+static void DrawRail(HDC dc, int H)
+{
+    RECT rail = { 0, 0, RAIL_W, H };
+    HBRUSH br = CreateSolidBrush(COL_RAIL);
+    FillRect(dc, &rail, br);
+    DeleteObject(br);
+
+    /* 品牌方块 + 锁 */
+    RRect(dc, 22, 22, 66, 66, 14, COL_PRIMARY, 0, 0);
+    HPEN pen = CreatePen(PS_SOLID | PS_GEOMETRIC, 3, COL_ONPRIMARY);
+    HPEN old = (HPEN)SelectObject(dc, pen);
+    Arc(dc, 35, 34, 53, 52, 35, 43, 53, 43);
+    SelectObject(dc, old); DeleteObject(pen);
+    RECT body = { 33, 46, 55, 60 };
+    HBRUSH wb = CreateSolidBrush(COL_ONPRIMARY);
+    HBRUSH ob = (HBRUSH)SelectObject(dc, wb);
+    RoundRect(dc, 33, 46, 56, 61, 6, 6);
+    SelectObject(dc, ob); DeleteObject(wb);
+
+    Txt(dc, 22, H - 50, L"TideLock", g_fLabel, COL_ON_SEC_CONT);
+    Txt(dc, 22, H - 32, L"" VER_TEXT, g_fSmall, COL_ON_SURF_VAR);
 }
 
 static void LayoutCtls()
 {
     g_ctlCount = 0;
-    int W = W_MAIN, H = H_MAIN;
-    int bottom = H - 64;
+    int H = H_MAIN;
+    int by = H - 92;       /* 底部按钮行 y */
+    int bh = 40;
 
     switch (g_page)
     {
     case PAGE_WELCOME:
-        /* 目录浏览（与目录框同行内联） */
-        AddCtl(BTN_BROWSE, (RECT){ W - 170, 308, W - 48, 340 }, L"浏览…");
-        AddCtl(CHK_DESKTOP, (RECT){ 48, 362, 340, 384 }, L"创建桌面快捷方式");
-        AddCtl(CHK_FORCE6, (RECT){ 48, 390, 460, 412 }, L"强制安装 Win7 兼容版（.NET6）");
-        AddCtl(BTN_INSTALL, (RECT){ W - 248, bottom, W - 48, bottom + 40 }, L"立即安装");
-        AddCtl(BTN_CANCEL, (RECT){ W - 440, bottom, W - 268, bottom + 40 }, L"取消");
+        AddCtl(BTN_BROWSE, (RECT){ RX - 112, 250, RX, 294 }, L"浏览");
+        AddCtl(CHK_DESKTOP, (RECT){ CX, 322, CX + 320, 346 }, L"创建桌面快捷方式");
+        AddCtl(CHK_FORCE6, (RECT){ CX, 356, CX + 420, 380 }, L"强制安装 Win7 兼容版（.NET 6）");
+        AddCtl(BTN_INSTALL, (RECT){ RX - 168, by, RX, by + bh }, L"安装");
+        AddCtl(BTN_CANCEL, (RECT){ RX - 292, by, RX - 180, by + bh }, L"取消");
         break;
     case PAGE_PROGRESS:
         AddCtl(BTN_NONE, (RECT){0,0,0,0}, NULL);
         break;
     case PAGE_DONE:
-        AddCtl(BTN_DONE_RUN, (RECT){ W - 260, bottom, W - 40, bottom + 40 }, L"运行 TideLock");
-        AddCtl(BTN_CLOSE, (RECT){ W - 460, bottom, W - 280, bottom + 40 }, L"完成");
+        AddCtl(BTN_DONE_RUN, (RECT){ RX - 196, by, RX, by + bh }, L"打开 TideLock");
+        AddCtl(BTN_CLOSE, (RECT){ RX - 304, by, RX - 208, by + bh }, L"完成");
         break;
     case PAGE_U_CONFIRM:
-        AddCtl(BTN_U_YES, (RECT){ W - 260, bottom, W - 40, bottom + 40 }, L"卸载");
-        AddCtl(BTN_U_NO, (RECT){ W - 460, bottom, W - 280, bottom + 40 }, L"取消");
+        AddCtl(BTN_U_YES, (RECT){ RX - 168, by, RX, by + bh }, L"卸载");
+        AddCtl(BTN_U_NO, (RECT){ RX - 292, by, RX - 180, by + bh }, L"取消");
         break;
     case PAGE_U_DONE:
-        AddCtl(BTN_CLOSE, (RECT){ W - 260, bottom, W - 40, bottom + 40 }, L"关闭");
+        AddCtl(BTN_CLOSE, (RECT){ RX - 168, by, RX, by + bh }, L"关闭");
         break;
     }
-}
-
-static void DrawLogo(HDC dc, int x, int y)
-{
-    /* 圆角渐变小方块 + 白色锁形（纯 GDI） */
-    GradRR(dc, x, y, x + 40, y + 40, 10, COL_ACC1, COL_ACC2);
-    /* 白锁 */
-    HPEN pen = CreatePen(PS_SOLID | PS_GEOMETRIC, 4, RGB(255,255,255));
-    HPEN old = SelectObject(dc, pen);
-    Arc(dc, x + 12, y + 6, x + 29, y + 23, x + 12, y + 14, x + 29, y + 14);
-    RECT body = { x + 9, y + 18, x + 32, y + 34 };
-    HBRUSH wb = CreateSolidBrush(RGB(255,255,255));
-    FillRect(dc, &body, wb);
-    DeleteObject(wb);
-    SelectObject(dc, old);
-    DeleteObject(pen);
 }
 
 static void Paint(HWND hwnd)
@@ -582,41 +576,35 @@ static void Paint(HWND hwnd)
     HDC dc = BeginPaint(hwnd, &ps);
     RECT rc; GetClientRect(hwnd, &rc);
 
-    /* 背景 */
-    FillRect(dc, &rc, g_brBg);
+    HBRUSH bg = CreateSolidBrush(COL_SURFACE);
+    FillRect(dc, &rc, bg);
+    DeleteObject(bg);
 
-    /* 头部 */
-    DrawLogo(dc, 44, 32);
-    Txt(dc, 100, 34, L"TideLock", g_fLogo, COL_TEXT);
-    Txt(dc, 102, 66, L"潮汐应用锁 · 安装向导", g_fSmall, COL_TEXT2);
-    {
-        RECT vr = { W_MAIN - 160, 40, W_MAIN - 48, 62 };
-        SelectObject(dc, g_fSmall); SetTextColor(dc, COL_TEXT2); SetBkMode(dc, TRANSPARENT);
-        DrawTextW(dc, L"v1.0.1", 6, &vr, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
-    }
+    DrawRail(dc, rc.bottom);
 
+    int by = H_MAIN - 92;
     switch (g_page)
     {
     case PAGE_WELCOME:
     {
-        Txt(dc, 48, 116, L"准备安装", g_fTitle, COL_TEXT);
-        Txt(dc, 48, 146, L"潮汐算法 V3（自研）· 双重 AES-256-GCM · PBKDF2 600,000 轮", g_fBody, COL_TEXT2);
-        Txt(dc, 48, 166, L"兼容 Windows 7 ~ Windows 11 · 全程离线 · 自带运行环境（开箱即用）", g_fBody, COL_TEXT2);
+        Txt(dc, CX, 36, L"安装 TideLock", g_fH1, COL_ON_SURF);
+        Txt(dc, CX, 80, L"潮汐算法 V3 · 双重 AES-256-GCM · PBKDF2 600,000 轮", g_fBody, COL_ON_SURF_VAR);
+        Txt(dc, CX, 102, L"全程离线，自带运行环境，Windows 7 ~ 11 开箱即用。", g_fBody, COL_ON_SURF_VAR);
 
         /* 系统检测卡 */
-        RRect(dc, 48, 196, W_MAIN - 48, 258, 10, g_brCard, COL_STROKE);
-        Txt(dc, 64, 208, L"检测到系统", g_fSmall, COL_TEXT2);
+        Card(dc, CX, 138, RX, 204, COL_CARD);
+        Txt(dc, CX + 18, 150, L"检测到系统", g_fLabel, COL_ON_SURF_VAR);
         wchar_t verline[192];
-        const wchar_t *variant = (g_force6 || g_isWin7Class) ? L".NET 6（Win7 兼容版）" : L".NET 10（现代版）";
-        swprintf(verline, 192, L"%s → 将安装 %s · 全自动适配", g_osName, variant);
-        Txt(dc, 64, 230, verline, g_fBody, COL_TEXT);
+        const wchar_t *variant = (g_force6 || g_isWin7Class) ? L".NET 6 兼容版" : L".NET 10 现代版";
+        _snwprintf(verline, 192, L"%s  →  将安装 %s，全自动适配", g_osName, variant);
+        Txt(dc, CX + 18, 170, verline, g_fBody, COL_ON_SURF);
 
-        /* 安装位置 */
-        Txt(dc, 48, 288, L"安装位置", g_fSmall, COL_TEXT2);
-        RRect(dc, 48, 308, W_MAIN - 184, 340, 8, g_brCard, COL_STROKE);
+        /* 安装位置（filled 文本框样式） */
+        Txt(dc, CX, 228, L"安装位置", g_fLabel, COL_ON_SURF_VAR);
+        RRect(dc, CX, 250, RX - 124, 294, 12, COL_SURF_VAR, 0, 0);
         {
-            RECT d = { 62, 308, W_MAIN - 196, 340 };
-            SelectObject(dc, g_fSmall); SetTextColor(dc, COL_TEXT); SetBkMode(dc, TRANSPARENT);
+            RECT d = { CX + 16, 250, RX - 140, 294 };
+            SelectObject(dc, g_fBody); SetTextColor(dc, COL_ON_SURF); SetBkMode(dc, TRANSPARENT);
             DrawTextW(dc, g_dir, (int)wcslen(g_dir), &d, DT_SINGLELINE | DT_END_ELLIPSIS | DT_VCENTER);
         }
 
@@ -624,41 +612,38 @@ static void Paint(HWND hwnd)
         {
             Ctl *c = &g_ctls[i];
             int hot = (g_hover == c->id);
-            if (c->id == BTN_BROWSE) DrawCardBtn(dc, &c->r, c->text, hot, COL_TEXT);
-            else if (c->id == CHK_DESKTOP) DrawCheck(dc, &c->r, g_checkDesktop, c->text, hot);
-            else if (c->id == CHK_FORCE6) DrawCheck(dc, &c->r, g_force6, c->text, hot);
-            else if (c->id == BTN_INSTALL) DrawAccentBtn(dc, &c->r, c->text, hot);
-            else if (c->id == BTN_CANCEL) DrawCardBtn(dc, &c->r, c->text, hot, COL_TEXT2);
+            if (c->id == BTN_BROWSE) PillBtn(dc, &c->r, c->text, PILL_TONAL, hot);
+            else if (c->id == CHK_DESKTOP) CheckMd3(dc, &c->r, g_checkDesktop, c->text, hot);
+            else if (c->id == CHK_FORCE6) CheckMd3(dc, &c->r, g_force6, c->text, hot);
+            else if (c->id == BTN_INSTALL) PillBtn(dc, &c->r, c->text, PILL_FILLED, hot);
+            else if (c->id == BTN_CANCEL) PillBtn(dc, &c->r, c->text, PILL_TEXT, hot);
         }
         break;
     }
     case PAGE_PROGRESS:
     {
         int done = (int)g_installDone;
-        Txt(dc, 48, 116, done == -1 ? L"安装失败" : (done == 1 ? L"安装完成" : L"正在安装…"),
-            g_fTitle, done == -1 ? COL_ERR : COL_TEXT);
+        const wchar_t *title = done == -1 ? L"安装失败" : (done == 1 ? L"已安装" : L"正在安装…");
+        Txt(dc, CX, 36, title, g_fH1, done == -1 ? COL_ERROR : COL_ON_SURF);
 
         if (done != -1)
         {
-            /* 百分比（右对齐于标题基线） */
-            wchar_t pct[16];
-            swprintf(pct, 16, L"%d %%", (int)(g_progress / 10));
-            RECT pcr = { W_MAIN - 180, 114, W_MAIN - 48, 140 };
-            SelectObject(dc, g_fBody); SetTextColor(dc, COL_TEXT2); SetBkMode(dc, TRANSPARENT);
-            DrawTextW(dc, pct, (int)wcslen(pct), &pcr, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+            wchar_t pct[16]; _snwprintf(pct, 16, L"%d%%", (int)(g_progress / 10));
+            RECT pr = { RX - 100, 40, RX, 72 };
+            TxtR(dc, &pr, pct, g_fPct, COL_ON_SURF_VAR);
 
-            RECT bar = { 48, 160, W_MAIN - 48, 174 };
-            DrawProgress(dc, &bar, (int)g_progress);
+            RECT bar = { CX, 96, RX, 104 };
+            ProgressMd3(dc, &bar, (int)g_progress, done == 1 ? COL_SUCCESS : COL_PRIMARY);
 
-            RECT fl = { 48, 190, W_MAIN - 48, 210 };
-            SelectObject(dc, g_fSmall); SetTextColor(dc, COL_TEXT2); SetBkMode(dc, TRANSPARENT);
+            RECT fl = { CX, 116, RX, 138 };
+            SelectObject(dc, g_fSmall); SetTextColor(dc, COL_ON_SURF_VAR); SetBkMode(dc, TRANSPARENT);
             DrawTextW(dc, g_installingFile, (int)wcslen(g_installingFile), &fl, DT_SINGLELINE | DT_END_ELLIPSIS);
         }
 
         /* 日志卡 */
-        RRect(dc, 48, 228, W_MAIN - 48, 392, 10, g_brCard, COL_STROKE);
+        Card(dc, CX, 152, RX, H_MAIN - 112, COL_CARD);
         for (int i = 0; i < g_logCount; i++)
-            Txt(dc, 64, 240 + i * 26, g_log[i], g_fSmall, COL_TEXT2);
+            Txt(dc, CX + 18, 166 + i * 24, g_log[i], g_fSmall, COL_ON_SURF_VAR);
 
         if (done == 1)
         {
@@ -667,72 +652,78 @@ static void Paint(HWND hwnd)
         }
         else if (done == -1)
         {
-            /* 错误卡 */
-            RRect(dc, 48, 408, W_MAIN - 48, 468, 10, g_brCard, Lighten(COL_ERR, -60));
-            Txt(dc, 64, 418, g_errorMsg, g_fBody, COL_ERR);
-            Txt(dc, 64, 442, L"可尝试：重新下载安装包 · 更换安装位置 · 关闭杀毒软件后重试", g_fSmall, COL_TEXT2);
-            RECT rb = { W_MAIN - 260, H_MAIN - 64, W_MAIN - 40, H_MAIN - 24 };
-            DrawCardBtn(dc, &rb, L"关闭", g_hover == BTN_CLOSE, COL_TEXT2);
+            RRect(dc, CX, 72, RX, 140, 16, COL_ERR_CONT, 0, 0);
+            {
+                RECT e = { CX + 18, 84, RX - 18, 130 };
+                SelectObject(dc, g_fBody); SetTextColor(dc, COL_ON_ERR_CONT); SetBkMode(dc, TRANSPARENT);
+                DrawTextW(dc, g_errorMsg, (int)wcslen(g_errorMsg), &e, DT_WORDBREAK | DT_VCENTER);
+            }
+            RECT rb = { RX - 168, by, RX, by + 40 };
+            PillBtn(dc, &rb, L"关闭", PILL_TONAL, g_hover == BTN_CLOSE);
             AddCtl(BTN_CLOSE, rb, L"关闭");
         }
         break;
     }
     case PAGE_DONE:
     {
-        Txt(dc, 48, 116, L"✓ 安装完成", g_fTitle, COL_OK);
-        Txt(dc, 48, 154, L"TideLock 已就绪。打开后首次使用需设置主密码。", g_fBody, COL_TEXT);
-        Txt(dc, 48, 176, L"在列表中点击应用 → 设置密码 → 完成，双击该应用即需密码。", g_fBody, COL_TEXT2);
+        Txt(dc, CX, 36, L"安装完成", g_fH1, COL_ON_SURF);
+        Txt(dc, CX, 80, L"TideLock 已就绪。首次打开需设置主密码，之后为每个应用单独设密码。", g_fBody, COL_ON_SURF_VAR);
 
-        RRect(dc, 48, 212, W_MAIN - 48, 302, 10, g_brCard, COL_STROKE);
-        Txt(dc, 64, 226, L"提示", g_fSmall, COL_TEXT2);
-        Txt(dc, 64, 248, L"潮汐算法无后门——主密码与应用密码丢失无法找回。", g_fBody, COL_TEXT);
-        Txt(dc, 64, 272, L"使用「卸载 TideLock」可完全移除（含锁定数据）。", g_fBody, COL_TEXT2);
+        RRect(dc, CX, 116, RX, 232, 16, COL_SEC_CONT, 0, 0);
+        Txt(dc, CX + 18, 130, L"推荐", g_fLabel, COL_ON_SEC_CONT);
+        Txt(dc, CX + 18, 150, L"打开后在「设置」里开启开机自启动：后台静默驻留，", g_fBody, COL_ON_SEC_CONT);
+        Txt(dc, CX + 18, 172, L"双击被锁应用时解锁窗秒出，不再等待程序启动。", g_fBody, COL_ON_SEC_CONT);
+        Txt(dc, CX + 18, 198, L"潮汐算法无后门：密码丢失无法找回，请务必牢记。", g_fSmall, COL_ON_SEC_CONT);
 
         for (int i = 0; i < g_ctlCount; i++)
         {
             Ctl *c = &g_ctls[i];
             int hot = (g_hover == c->id);
-            if (c->id == BTN_DONE_RUN) DrawAccentBtn(dc, &c->r, c->text, hot);
-            else if (c->id == BTN_CLOSE) DrawCardBtn(dc, &c->r, c->text, hot, COL_TEXT2);
+            if (c->id == BTN_DONE_RUN) PillBtn(dc, &c->r, c->text, PILL_FILLED, hot);
+            else if (c->id == BTN_CLOSE) PillBtn(dc, &c->r, c->text, PILL_TEXT, hot);
         }
         break;
     }
     case PAGE_U_CONFIRM:
     {
-        Txt(dc, 48, 116, L"卸载 TideLock", g_fTitle, COL_TEXT);
-        wchar_t d[256];
-        swprintf(d, 256, L"安装目录：%s", g_uninstDir);
-        Txt(dc, 48, 152, d, g_fBody, COL_TEXT2);
-        RRect(dc, 48, 184, W_MAIN - 48, 320, 10, g_brCard, COL_STROKE);
-        Txt(dc, 64, 198, L"将删除：", g_fSmall, COL_TEXT2);
-        Txt(dc, 64, 222, L"· TideLock 程序文件与快捷方式", g_fBody, COL_TEXT);
-        Txt(dc, 64, 248, L"· 注册表（含锁定数据库加密存储）", g_fBody, COL_TEXT);
-        Txt(dc, 64, 274, L"· 保留已锁定应用的 .tidevault（建议先解锁全部应用再卸载）", g_fBody, COL_ERR);
+        Txt(dc, CX, 36, L"卸载 TideLock", g_fH1, COL_ON_SURF);
+        {
+            RECT d = { CX, 80, RX, 102 };
+            wchar_t dl[256]; _snwprintf(dl, 256, L"安装位置：%s", g_uninstDir);
+            SelectObject(dc, g_fBody); SetTextColor(dc, COL_ON_SURF_VAR); SetBkMode(dc, TRANSPARENT);
+            DrawTextW(dc, dl, (int)wcslen(dl), &d, DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+        Card(dc, CX, 122, RX, 262, COL_CARD);
+        Txt(dc, CX + 18, 136, L"将删除", g_fLabel, COL_ON_SURF_VAR);
+        Txt(dc, CX + 18, 158, L"·  TideLock 程序文件、快捷方式、自启动项与注册表", g_fBody, COL_ON_SURF);
+        Txt(dc, CX + 18, 182, L"·  已锁定应用保持锁定状态（.tidevault 不会被删除）", g_fBody, COL_ON_SURF);
+        RRect(dc, CX + 18, 208, RX - 18, 246, 12, COL_ERR_CONT, 0, 0);
+        {
+            RECT w = { CX + 32, 208, RX - 32, 246 };
+            SelectObject(dc, g_fSmall); SetTextColor(dc, COL_ON_ERR_CONT);
+            DrawTextW(dc, L"卸载前请先解锁全部应用，否则没有 TideLock 将无法再打开它们。", -1, &w, DT_WORDBREAK | DT_VCENTER);
+        }
         for (int i = 0; i < g_ctlCount; i++)
         {
             Ctl *c = &g_ctls[i];
             int hot = (g_hover == c->id);
-            if (c->id == BTN_U_YES) DrawAccentBtn(dc, &c->r, c->text, hot);
-            else if (c->id == BTN_U_NO) DrawCardBtn(dc, &c->r, c->text, hot, COL_TEXT2);
+            if (c->id == BTN_U_YES) PillBtn(dc, &c->r, c->text, PILL_ERROR, hot);
+            else if (c->id == BTN_U_NO) PillBtn(dc, &c->r, c->text, PILL_TEXT, hot);
         }
         break;
     }
     case PAGE_U_DONE:
     {
-        Txt(dc, 48, 116, L"✓ 卸载完成", g_fTitle, COL_OK);
-        Txt(dc, 48, 154, L"目录将在数秒内自动移除。", g_fBody, COL_TEXT2);
+        Txt(dc, CX, 36, L"已卸载", g_fH1, COL_ON_SURF);
+        Txt(dc, CX, 80, L"程序目录将在数秒内自动移除。", g_fBody, COL_ON_SURF_VAR);
         for (int i = 0; i < g_ctlCount; i++)
         {
             Ctl *c = &g_ctls[i];
-            if (c->id == BTN_CLOSE) DrawCardBtn(dc, &c->r, c->text, g_hover == c->id, COL_TEXT2);
+            if (c->id == BTN_CLOSE) PillBtn(dc, &c->r, c->text, PILL_TONAL, g_hover == BTN_CLOSE);
         }
         break;
     }
     }
-
-    /* 底部分隔线 */
-    RECT sep = { 0, H_MAIN - 84, rc.right, H_MAIN - 83 };
-    FillRect(dc, &sep, g_brStroke);
 
     EndPaint(hwnd, &ps);
 }
@@ -755,10 +746,9 @@ static void OnClick(int id)
     {
     case BTN_BROWSE:
     {
-        /* SHBrowseForFolder（Win7 兼容） */
         BROWSEINFOW bi; memset(&bi, 0, sizeof(bi));
         bi.hwndOwner = g_hwnd;
-        bi.lpszTitle = L"选择安装目录";
+        bi.lpszTitle = L"选择安装位置";
         bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_USENEWUI;
         LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
         if (pidl)
@@ -766,7 +756,6 @@ static void OnClick(int id)
             wchar_t path[MAX_PATH];
             if (SHGetPathFromIDListW(pidl, path))
                 wcsncpy(g_dir, path, MAX_PATH - 1);
-            /* 释放 pidl（简化：CoTaskMemFree） */
             CoTaskMemFree(pidl);
             InvalidateRect(g_hwnd, NULL, FALSE);
         }
@@ -775,10 +764,7 @@ static void OnClick(int id)
     case CHK_DESKTOP: g_checkDesktop = !g_checkDesktop; InvalidateRect(g_hwnd, NULL, FALSE); break;
     case CHK_FORCE6: g_force6 = !g_force6; InvalidateRect(g_hwnd, NULL, FALSE); break;
     case BTN_CANCEL: PostQuitMessage(0); break;
-    case BTN_CLOSE:
-        if (g_page == PAGE_DONE && g_runAfter) { /* fallthrough to run */ }
-        PostQuitMessage(0);
-        break;
+    case BTN_CLOSE: PostQuitMessage(0); break;
     case BTN_INSTALL:
         if (!g_dir[0])
         {
@@ -816,7 +802,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     switch (msg)
     {
     case WM_CREATE:
-        SetTimer(hwnd, 1, 300, NULL);
+        SetTimer(hwnd, 1, 250, NULL);
         return 0;
     case WM_ERASEBKGND:
         return 1;
@@ -843,7 +829,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_SETCURSOR:
-        if (g_hover != BTN_NONE) { SetCursor(LoadCursorW(NULL, IDC_HAND)); return TRUE; }
+        if (g_hover != BTN_NONE && LOWORD(lp) == HTCLIENT) { SetCursor(LoadCursorW(NULL, IDC_HAND)); return TRUE; }
         break;
     case WM_DESTROY:
         KillTimer(hwnd, 1);
@@ -859,21 +845,14 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show)
     (void)hPrev; (void)show;
     InitializeCriticalSection(&g_lock);
     DetectOS();
+    InitFonts();
 
-    /* 默认安装目录（启动即解析——路径框直接显示真实路径，不是占位提示） */
+    /* 默认安装位置（启动即解析） */
     {
         wchar_t base[MAX_PATH];
         if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, base)))
             _snwprintf(g_dir, MAX_PATH, L"%s\\TideLock", base);
         else wcscpy(g_dir, L"C:\\TideLock");
-    }
-
-    /* GradientFill 函数指针缓存（原来每帧 LoadLibrary，浪费） */
-    {
-        HMODULE msimg = LoadLibraryW(L"msimg32.dll");
-        if (msimg)
-            g_pGF = (BOOL (WINAPI *)(HDC, PTRIVERTEX, ULONG, PVOID, ULONG, ULONG))
-                    GetProcAddress(msimg, "GradientFill");
     }
 
     /* --uninstall 模式 */
@@ -897,7 +876,21 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show)
         g_page = PAGE_U_CONFIRM;
     }
 
-    InitFontAndBrushes();
+    /* --silent：无界面安装（自动化测试 / 高级用户） */
+    if (cmd && wcsstr(cmd, L"--silent"))
+    {
+        if (cmd && wcsstr(cmd, L"--uninstall")) { UninstallThread(NULL); return g_installDone == 1 ? 0 : 1; }
+        int rc = InstallThread(NULL);
+        /* 静默模式日志：写入 %TEMP%\tidelock_install.log 便于排查 */
+        {
+            wchar_t lp[MAX_PATH * 2]; GetTempPathW(MAX_PATH * 2, lp);
+            wcscat(lp, L"tidelock_install.log");
+            FILE *lf = _wfopen(lp, L"w");
+            if (lf) { fwprintf(lf, L"rc=%d done=%d dir=%s\nmsg=%s\n", rc, (int)g_installDone, g_dir, g_errorMsg); fclose(lf); }
+        }
+        return g_installDone == 1 ? 0 : (g_installDone == -1 ? 2 : 1);
+    }
+
     LayoutCtls();
 
     WNDCLASSEXW wc; memset(&wc, 0, sizeof(wc));
@@ -908,7 +901,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show)
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(101));
     wc.hIconSm = wc.hIcon;
-    wc.hbrBackground = g_brBg;
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     wc.lpszClassName = L"TideLockInstaller";
     RegisterClassExW(&wc);
 
@@ -917,12 +910,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show)
     RECT wr = { 0, 0, W_MAIN, H_MAIN };
     AdjustWindowRectEx(&wr, WS_OVERLAPPEDWINDOW & ~(WS_MAXIMIZEBOX | WS_THICKFRAME), FALSE, 0);
     g_hwnd = CreateWindowExW(0, wc.lpszClassName,
-        L"TideLock 安装 · 潮汐应用锁",
+        L"安装 TideLock",
         WS_OVERLAPPEDWINDOW & ~(WS_MAXIMIZEBOX | WS_THICKFRAME),
         CW_USEDEFAULT, CW_USEDEFAULT, wr.right - wr.left, wr.bottom - wr.top,
         NULL, NULL, hInst, NULL);
 
-    /* Win10/11：深色标题栏；Win11：系统级圆角窗口（老系统自动忽略） */
+    /* Win11：系统圆角（浅色标题栏与 MD3 浅色一致） */
     {
         HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
         if (dwm)
@@ -931,13 +924,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show)
             DwmSetWindowAttribute_t pA = (DwmSetWindowAttribute_t)GetProcAddress(dwm, "DwmSetWindowAttribute");
             if (pA)
             {
-                BOOL dark = TRUE;  pA(g_hwnd, 20, &dark, sizeof(dark));
-                int  round = 2;    pA(g_hwnd, 33, &round, sizeof(round));
+                BOOL dark = FALSE;  pA(g_hwnd, 20, &dark, sizeof(dark));
+                int  round = 2;     pA(g_hwnd, 33, &round, sizeof(round));
             }
         }
     }
 
-    HFONT fontsInit = NULL; (void)fontsInit;
     ShowWindow(g_hwnd, SW_SHOWNORMAL);
     UpdateWindow(g_hwnd);
 
