@@ -40,6 +40,12 @@ namespace TideLock
             RefreshState();
         }
 
+        void OnOpenDataDir(object s, RoutedEventArgs e)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(LockStore.DataDir) { UseShellExecute = true }); }
+            catch (Exception ex) { MsgDialog.Show("无法打开目录：" + ex.Message); }
+        }
+
         async void OnChangeMaster(object s, RoutedEventArgs e)
         {
             var owner = TopLevel.GetTopLevel(this) as Window ?? App.ActiveWindow;

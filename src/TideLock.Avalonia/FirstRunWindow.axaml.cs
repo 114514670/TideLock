@@ -10,6 +10,8 @@ namespace TideLock
 
         public FirstRunWindow() { InitializeComponent(); }
 
+        void OnPwChanged(object s, Avalonia.Controls.TextChangedEventArgs e) => StrengthL.Text = PwStrength.Assess(Pw1.Text);
+
         void OnOk(object s, RoutedEventArgs e)
         {
             var p1 = Pw1.Text ?? "";

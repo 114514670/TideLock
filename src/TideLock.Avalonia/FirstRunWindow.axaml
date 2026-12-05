@@ -18,7 +18,8 @@
                 <TextBlock Classes="muted" Text="主密码用于打开 TideLock 管理器。各应用密码与之独立。"/>
             </StackPanel>
 
-            <TextBox x:Name="Pw1" Classes="md3" PasswordChar="●" Watermark="主密码（至少 4 位）"/>
+            <TextBox x:Name="Pw1" Classes="md3" PasswordChar="●" Watermark="主密码（至少 4 位）" TextChanged="OnPwChanged"/>
+            <TextBlock x:Name="StrengthL" Classes="label" Margin="16,0,0,-8"/>
             <TextBox x:Name="Pw2" Classes="md3" PasswordChar="●" Watermark="再次输入"/>
             <TextBox x:Name="HintBox" Classes="md3" Watermark="密码提示（可选，明文可见）"/>
 
@@ -27,7 +28,7 @@
                            Text="潮汐算法无后门：忘记主密码将无法找回，锁定数据库永久无法打开。请务必牢记。"/>
             </Border>
 
-            <Button Classes="md3" Content="开始使用" Click="OnOk" HorizontalAlignment="Stretch" Margin="0,4,0,0"/>
+            <Button Classes="md3" Content="开始使用" Click="OnOk" IsDefault="True" HorizontalAlignment="Stretch" Margin="0,4,0,0"/>
         </StackPanel>
     </Border>
 </Window>

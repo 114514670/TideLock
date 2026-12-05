@@ -137,8 +137,12 @@ namespace TideLock
         // 每次开锁现算（600k 轮约 0.5s）；与站点固定盐同构，密码即口令
         public static TideKeys LockKeys(string password)
         {
-            return SubKeys(password, SiteSalt);
+            // 密钥派生缓存：同一密码只算一次（600k 轮 ~0.5s），进程内复用；上限 64 条防爆内存
+            if (_keyCache.Count > 64) _keyCache.Clear();
+            return _keyCache.GetOrAdd(password, p => SubKeys(p, SiteSalt));
         }
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TideKeys> _keyCache = new();
+        public static int CachedKeyCount => _keyCache.Count;
 
         public static byte[] SiteSalt => Encoding.ASCII.GetBytes("CYH-SITE-TIDE3-SALT!");   // 20B，与站点同源
 

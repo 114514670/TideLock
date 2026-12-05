@@ -35,7 +35,9 @@ namespace TideLock
         }
 
         // ---- 上锁 ----
-        public static void LockApp(string exePath, string password)
+        public const string HintExt = ".tidehint";
+
+        public static void LockApp(string exePath, string password, string hint = null)
         {
             if (!IsPEFile(exePath)) throw new InvalidOperationException("不是有效的 EXE 文件");
 
@@ -67,6 +69,28 @@ namespace TideLock
             var stub = StubTemplatePath;
             if (!File.Exists(stub)) throw new InvalidOperationException("看门程序缺失：" + stub);
             File.Copy(stub, exePath, true);
+
+            // 4. 密码提示（明文 sidecar，设置时已告知"明文可见"）
+            WriteHint(exePath, hint);
+        }
+
+        public static void WriteHint(string exePath, string hint)
+        {
+            var hp = exePath + HintExt;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(hint)) { if (File.Exists(hp)) File.Delete(hp); }
+                else File.WriteAllText(hp, hint.Trim());
+            }
+            catch { /* 提示写失败不影响上锁 */ }
+        }
+
+        /// <summary>读取密码提示（无则 null）</summary>
+        public static string ReadHint(string exePath)
+        {
+            var hp = exePath + HintExt;
+            try { return File.Exists(hp) ? File.ReadAllText(hp).Trim() : null; }
+            catch { return null; }
         }
 
         // ---- 移除锁定（解锁但不再运行）----
@@ -87,6 +111,7 @@ namespace TideLock
             File.Delete(vaultPath);
             File.Move(tmp, exePath, true);   // 覆盖 stub
             try { File.Delete(exePath + ".tidepending"); } catch { }
+            try { File.Delete(exePath + HintExt); } catch { }
         }
 
         // ---- guard 模式：解锁并运行，退出后自动重新封印 ----

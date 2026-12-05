@@ -21,6 +21,8 @@
                 <TextBlock x:Name="AppName" Text="应用" FontSize="20" FontWeight="Medium"
                            Foreground="{DynamicResource Brush.OnSurface}" HorizontalAlignment="Center"/>
                 <TextBlock Text="输入密码以解锁" Classes="muted" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="HintL" Text="" Classes="muted" HorizontalAlignment="Center" IsVisible="False"
+                           Margin="0,6,0,0" TextWrapping="Wrap" MaxWidth="300" TextAlignment="Center"/>
             </StackPanel>
 
             <!-- 密码圆点 -->

@@ -14,8 +14,8 @@
             <TextBlock x:Name="BodyText" Classes="body" TextWrapping="Wrap"
                        Foreground="{DynamicResource Brush.OnSurfaceVariant}" LineHeight="22"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
-                <Button Classes="md3 text" Content="取消" x:Name="CancelBtn" Click="OnCancel" MinWidth="80"/>
-                <Button Classes="md3" Content="确定" Click="OnOk" MinWidth="80"/>
+                <Button Classes="md3 text" Content="取消" x:Name="CancelBtn" Click="OnCancel" IsCancel="True" MinWidth="80"/>
+                <Button Classes="md3" Content="确定" Click="OnOk" IsDefault="True" MinWidth="80"/>
             </StackPanel>
         </StackPanel>
     </Border>

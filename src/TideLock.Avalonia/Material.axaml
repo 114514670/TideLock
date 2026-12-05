@@ -1,53 +1,88 @@
 <!-- ============================================================
      Material Design 3（Material You）设计系统
-     色板：MD3 Light 紫色调（与 TideLock 品牌一致）
+     色板：MD3 紫色调 Light/Dark（跟随系统；与 TideLock 品牌一致）
      形状：卡片 16~28 / 按钮 full pill(20) / 输入框 12
      ============================================================ -->
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <Styles.Resources>
-        <!-- ===== MD3 色板 ===== -->
-        <Color x:Key="Md.Primary">#6750A4</Color>
-        <Color x:Key="Md.OnPrimary">#FFFFFF</Color>
-        <Color x:Key="Md.PrimaryContainer">#EADDFF</Color>
-        <Color x:Key="Md.OnPrimaryContainer">#21005D</Color>
-        <Color x:Key="Md.SecondaryContainer">#E8DEF8</Color>
-        <Color x:Key="Md.OnSecondaryContainer">#1D192B</Color>
-        <Color x:Key="Md.Surface">#FEF7FF</Color>
-        <Color x:Key="Md.SurfaceVariant">#E7E0EC</Color>
-        <Color x:Key="Md.OnSurface">#1C1B1F</Color>
-        <Color x:Key="Md.OnSurfaceVariant">#49454F</Color>
-        <Color x:Key="Md.Outline">#79747E</Color>
-        <Color x:Key="Md.OutlineVariant">#CAC4D0</Color>
-        <Color x:Key="Md.Error">#B3261E</Color>
-        <Color x:Key="Md.OnError">#FFFFFF</Color>
-        <Color x:Key="Md.ErrorContainer">#F9DEDC</Color>
-        <Color x:Key="Md.OnErrorContainer">#410E0B</Color>
-        <Color x:Key="Md.Success">#146C2E</Color>
-        <Color x:Key="Md.SuccessContainer">#C4EED0</Color>
+        <ResourceDictionary>
+            <!-- ===== MD3 色板（Light / Dark 跟随系统）===== -->
+            <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <Color x:Key="Md.Primary">#6750A4</Color>
+            <Color x:Key="Md.OnPrimary">#FFFFFF</Color>
+            <Color x:Key="Md.PrimaryContainer">#EADDFF</Color>
+            <Color x:Key="Md.OnPrimaryContainer">#21005D</Color>
+            <Color x:Key="Md.SecondaryContainer">#E8DEF8</Color>
+            <Color x:Key="Md.OnSecondaryContainer">#1D192B</Color>
+            <Color x:Key="Md.Surface">#FEF7FF</Color>
+            <Color x:Key="Md.SurfaceVariant">#E7E0EC</Color>
+            <Color x:Key="Md.OnSurface">#1C1B1F</Color>
+            <Color x:Key="Md.OnSurfaceVariant">#49454F</Color>
+            <Color x:Key="Md.Outline">#79747E</Color>
+            <Color x:Key="Md.OutlineVariant">#CAC4D0</Color>
+            <Color x:Key="Md.Error">#B3261E</Color>
+            <Color x:Key="Md.OnError">#FFFFFF</Color>
+            <Color x:Key="Md.ErrorContainer">#F9DEDC</Color>
+            <Color x:Key="Md.OnErrorContainer">#410E0B</Color>
+            <Color x:Key="Md.Success">#146C2E</Color>
+            <Color x:Key="Md.SuccessContainer">#C4EED0</Color>
+            <Color x:Key="Md.Warn">#9A6500</Color>
+            <Color x:Key="Md.Rail">#F3EDF7</Color>
+            <Color x:Key="Md.Card">#FFFFFF</Color>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <Color x:Key="Md.Primary">#D0BCFF</Color>
+            <Color x:Key="Md.OnPrimary">#381E72</Color>
+            <Color x:Key="Md.PrimaryContainer">#4F378B</Color>
+            <Color x:Key="Md.OnPrimaryContainer">#EADDFF</Color>
+            <Color x:Key="Md.SecondaryContainer">#4A4458</Color>
+            <Color x:Key="Md.OnSecondaryContainer">#E8DEF8</Color>
+            <Color x:Key="Md.Surface">#141218</Color>
+            <Color x:Key="Md.SurfaceVariant">#49454F</Color>
+            <Color x:Key="Md.OnSurface">#E6E0E9</Color>
+            <Color x:Key="Md.OnSurfaceVariant">#CAC4D0</Color>
+            <Color x:Key="Md.Outline">#938F99</Color>
+            <Color x:Key="Md.OutlineVariant">#49454F</Color>
+            <Color x:Key="Md.Error">#F2B8B5</Color>
+            <Color x:Key="Md.OnError">#601410</Color>
+            <Color x:Key="Md.ErrorContainer">#8C1D18</Color>
+            <Color x:Key="Md.OnErrorContainer">#F9DEDC</Color>
+            <Color x:Key="Md.Success">#8CE9A8</Color>
+            <Color x:Key="Md.SuccessContainer">#0F5223</Color>
+            <Color x:Key="Md.Warn">#FFB685</Color>
+            <Color x:Key="Md.Rail">#1D1B20</Color>
+            <Color x:Key="Md.Card">#211F26</Color>
+        </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
 
-        <SolidColorBrush x:Key="Brush.Primary" Color="{StaticResource Md.Primary}"/>
-        <SolidColorBrush x:Key="Brush.OnPrimary" Color="{StaticResource Md.OnPrimary}"/>
-        <SolidColorBrush x:Key="Brush.PrimaryContainer" Color="{StaticResource Md.PrimaryContainer}"/>
-        <SolidColorBrush x:Key="Brush.OnPrimaryContainer" Color="{StaticResource Md.OnPrimaryContainer}"/>
-        <SolidColorBrush x:Key="Brush.SecondaryContainer" Color="{StaticResource Md.SecondaryContainer}"/>
-        <SolidColorBrush x:Key="Brush.OnSecondaryContainer" Color="{StaticResource Md.OnSecondaryContainer}"/>
-        <SolidColorBrush x:Key="Brush.Surface" Color="{StaticResource Md.Surface}"/>
-        <SolidColorBrush x:Key="Brush.SurfaceVariant" Color="{StaticResource Md.SurfaceVariant}"/>
-        <SolidColorBrush x:Key="Brush.OnSurface" Color="{StaticResource Md.OnSurface}"/>
-        <SolidColorBrush x:Key="Brush.OnSurfaceVariant" Color="{StaticResource Md.OnSurfaceVariant}"/>
-        <SolidColorBrush x:Key="Brush.Outline" Color="{StaticResource Md.Outline}"/>
-        <SolidColorBrush x:Key="Brush.OutlineVariant" Color="{StaticResource Md.OutlineVariant}"/>
-        <SolidColorBrush x:Key="Brush.Error" Color="{StaticResource Md.Error}"/>
-        <SolidColorBrush x:Key="Brush.OnError" Color="{StaticResource Md.OnError}"/>
-        <SolidColorBrush x:Key="Brush.ErrorContainer" Color="{StaticResource Md.ErrorContainer}"/>
-        <SolidColorBrush x:Key="Brush.OnErrorContainer" Color="{StaticResource Md.OnErrorContainer}"/>
-        <SolidColorBrush x:Key="Brush.Success" Color="{StaticResource Md.Success}"/>
-        <SolidColorBrush x:Key="Brush.SuccessContainer" Color="{StaticResource Md.SuccessContainer}"/>
+        <SolidColorBrush x:Key="Brush.Primary" Color="{DynamicResource Md.Primary}"/>
+        <SolidColorBrush x:Key="Brush.OnPrimary" Color="{DynamicResource Md.OnPrimary}"/>
+        <SolidColorBrush x:Key="Brush.PrimaryContainer" Color="{DynamicResource Md.PrimaryContainer}"/>
+        <SolidColorBrush x:Key="Brush.OnPrimaryContainer" Color="{DynamicResource Md.OnPrimaryContainer}"/>
+        <SolidColorBrush x:Key="Brush.SecondaryContainer" Color="{DynamicResource Md.SecondaryContainer}"/>
+        <SolidColorBrush x:Key="Brush.OnSecondaryContainer" Color="{DynamicResource Md.OnSecondaryContainer}"/>
+        <SolidColorBrush x:Key="Brush.Surface" Color="{DynamicResource Md.Surface}"/>
+        <SolidColorBrush x:Key="Brush.SurfaceVariant" Color="{DynamicResource Md.SurfaceVariant}"/>
+        <SolidColorBrush x:Key="Brush.OnSurface" Color="{DynamicResource Md.OnSurface}"/>
+        <SolidColorBrush x:Key="Brush.OnSurfaceVariant" Color="{DynamicResource Md.OnSurfaceVariant}"/>
+        <SolidColorBrush x:Key="Brush.Outline" Color="{DynamicResource Md.Outline}"/>
+        <SolidColorBrush x:Key="Brush.OutlineVariant" Color="{DynamicResource Md.OutlineVariant}"/>
+        <SolidColorBrush x:Key="Brush.Error" Color="{DynamicResource Md.Error}"/>
+        <SolidColorBrush x:Key="Brush.OnError" Color="{DynamicResource Md.OnError}"/>
+        <SolidColorBrush x:Key="Brush.ErrorContainer" Color="{DynamicResource Md.ErrorContainer}"/>
+        <SolidColorBrush x:Key="Brush.OnErrorContainer" Color="{DynamicResource Md.OnErrorContainer}"/>
+        <SolidColorBrush x:Key="Brush.Success" Color="{DynamicResource Md.Success}"/>
+        <SolidColorBrush x:Key="Brush.SuccessContainer" Color="{DynamicResource Md.SuccessContainer}"/>
+        <SolidColorBrush x:Key="Brush.Warn" Color="{DynamicResource Md.Warn}"/>
+        <SolidColorBrush x:Key="Brush.Rail" Color="{DynamicResource Md.Rail}"/>
+        <SolidColorBrush x:Key="Brush.Card" Color="{DynamicResource Md.Card}"/>
 
-        <!-- MD3 字体：Inter（Avalonia 自带）优先，中文回退系统 -->
-        <FontFamily x:Key="Md.Font">Inter, Segoe UI, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif</FontFamily>
+            <!-- MD3 字体：Inter（Avalonia 自带）优先，中文回退系统 -->
+            <FontFamily x:Key="Md.Font">Inter, Segoe UI, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif</FontFamily>
+        </ResourceDictionary>
     </Styles.Resources>
 
     <!-- ===== 排版 ===== -->
@@ -175,7 +210,7 @@
         <Setter Property="BorderThickness" Value="0"/>
     </Style>
     <Style Selector="Button.keypad:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#DDD4EA"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.PrimaryContainer}"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.OnSurface}"/>
         <Setter Property="BorderBrush" Value="Transparent"/>
     </Style>
@@ -245,7 +280,7 @@
     <!-- ===== 卡片 ===== -->
     <Style Selector="Border.card">
         <Setter Property="CornerRadius" Value="16"/>
-        <Setter Property="Background" Value="#FFFFFF"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.Card}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.OutlineVariant}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="18,14"/>

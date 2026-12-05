@@ -30,6 +30,9 @@ namespace TideLock
             InitializeComponent();
             _exePath = exePath;
 
+            var hint = LockEngine.ReadHint(exePath);
+            if (!string.IsNullOrEmpty(hint)) { HintL.Text = "提示：" + hint; HintL.IsVisible = true; }
+
             var vault = exePath + TideVault.VaultExt;
             if (!File.Exists(vault))
             {

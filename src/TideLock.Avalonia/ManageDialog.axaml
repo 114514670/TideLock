@@ -18,11 +18,11 @@
             <TextBlock x:Name="Err" Text="密码不正确" Classes="muted" Foreground="{DynamicResource Brush.Error}" IsVisible="False"/>
 
             <Grid ColumnDefinitions="*,10,*" Margin="0,4,0,0">
-                <Button Classes="md3" Content="解锁运行" Click="OnRun" HorizontalAlignment="Stretch" ToolTip.Tip="输入密码启动一次，退出后自动重锁"/>
+                <Button Classes="md3" Content="解锁运行" Click="OnRun" IsDefault="True" HorizontalAlignment="Stretch" ToolTip.Tip="输入密码启动一次，退出后自动重锁"/>
                 <Button Grid.Column="2" Classes="md3 tonal" Content="更改密码" Click="OnChange" HorizontalAlignment="Stretch"/>
             </Grid>
             <Grid ColumnDefinitions="*,10,*">
-                <Button Classes="md3 text" Content="取消" Click="OnCancel" HorizontalAlignment="Stretch"/>
+                <Button Classes="md3 text" Content="取消" Click="OnCancel" IsCancel="True" HorizontalAlignment="Stretch"/>
                 <Button Grid.Column="2" Classes="md3 danger" Content="移除保护" Click="OnRemove" HorizontalAlignment="Stretch" ToolTip.Tip="彻底解除锁定，EXE 恢复原样"/>
             </Grid>
         </StackPanel>

@@ -83,9 +83,12 @@ namespace TideLock
             IEnumerable<AppItem> items = _all;
             if (kw.Length > 0) items = items.Where(a => a.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0);
             int locked = 0;
-            foreach (var it in items)
+            // 已上锁的排前面，其余按名称
+            var ordered = items.Select(a => (a, IsLocked(a.ExePath)))
+                               .OrderByDescending(x => x.Item2)
+                               .ThenBy(x => x.a.Name, StringComparer.CurrentCultureIgnoreCase);
+            foreach (var (it, l) in ordered)
             {
-                bool l = IsLocked(it.ExePath);
                 if (l) locked++;
                 List.Children.Add(MakeCard(it, l));
             }
@@ -100,10 +103,16 @@ namespace TideLock
 
         Border MakeCard(AppItem item, bool locked)
         {
+            // 占位图标（应用图标在后台线程提取，不卡 UI）
+            var iconHost = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = _cSecondary, VerticalAlignment = VerticalAlignment.Center };
             var icon = new Image { Width = 40, Height = 40, VerticalAlignment = VerticalAlignment.Center };
-            var bmp = AppScanner.GetIcon(item.ExePath, 48);
-            if (bmp != null) icon.Source = bmp;
-            else icon.IsVisible = false;
+            iconHost.Child = icon;
+            var captured = item;
+            _ = Task.Run(() =>
+            {
+                var bmp = AppScanner.GetIcon(captured.ExePath, 48);
+                if (bmp != null) Dispatcher.UIThread.Post(() => { icon.Source = bmp; iconHost.Background = null; });
+            });
 
             var name = new TextBlock { Text = item.Name, Classes = { "title" } };
             var path = new TextBlock
@@ -131,8 +140,8 @@ namespace TideLock
             }
 
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto") };
-            Grid.SetColumn(icon, 0); Grid.SetColumn(txt, 1); Grid.SetColumn(badge, 2); Grid.SetColumn(btn, 3);
-            grid.Children.Add(icon); grid.Children.Add(txt); grid.Children.Add(badge); grid.Children.Add(btn);
+            Grid.SetColumn(iconHost, 0); Grid.SetColumn(txt, 1); Grid.SetColumn(badge, 2); Grid.SetColumn(btn, 3);
+            grid.Children.Add(iconHost); grid.Children.Add(txt); grid.Children.Add(badge); grid.Children.Add(btn);
 
             return new Border { Classes = { "card" }, Child = grid };
         }
@@ -152,7 +161,7 @@ namespace TideLock
             {
                 try
                 {
-                    LockEngine.LockApp(path, pw);
+                    LockEngine.LockApp(path, pw, hint);
                     _main.Db.Apps.Add(new LockEntry { ExePath = path, Name = item.Name, IconPath = hint, LockedAt = DateTime.Now.Ticks });
                     _main.SaveDb();
                     Dispatcher.UIThread.Post(() => { busy.Close(); Rebuild(); });

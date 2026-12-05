@@ -25,6 +25,12 @@ namespace TideLock
 
         public override void OnFrameworkInitializationCompleted()
         {
+            InstallGlobalErrorHandlers();
+            // 主题：默认跟随系统；TIDELOCK_THEME=Light|Dark 可强制（测试/偏好）
+            {
+                var th = Environment.GetEnvironmentVariable("TIDELOCK_THEME");
+                if (th == "Light" || th == "Dark") RequestedThemeVariant = th == "Dark" ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+            }
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime d)
             {
                 Lifetime = d;
@@ -71,11 +77,14 @@ namespace TideLock
                 if (!File.Exists(LockEngine.StubTemplatePath))
                     File.WriteAllBytes(LockEngine.StubTemplatePath, new byte[] { (byte)'M', (byte)'Z', 0x90, 0, 0, 0 });
 
-                LockEngine.LockApp(exe, "1234");
+                LockEngine.LockApp(exe, "1234", "提示文字A");
                 bool locked = File.Exists(exe) && File.Exists(exe + TideVault.VaultExt)
                               && !File.ReadAllBytes(exe).AsSpan().SequenceEqual(data);
                 Check("上锁后：原位变为看门 stub + 生成 .tidevault", locked);
                 Check("GetState == Locked", LockEngine.GetState(exe) == LockEngine.GuardState.Locked);
+                Check("密码提示 sidecar 写入并可读", LockEngine.ReadHint(exe) == "提示文字A");
+                var k0 = TideCore.CachedKeyCount; TideCore.LockKeys("1234");
+                Check("密钥缓存命中（不重复派生）", TideCore.CachedKeyCount == k0);
 
                 bool wrongRejected = false;
                 try { LockEngine.RemoveLock(exe, "0000"); } catch (System.Security.Cryptography.CryptographicException) { wrongRejected = true; }
@@ -86,6 +95,7 @@ namespace TideLock
                 LockEngine.RemoveLock(exe, "1234");
                 bool restored = File.ReadAllBytes(exe).AsSpan().SequenceEqual(data) && !File.Exists(exe + TideVault.VaultExt);
                 Check("正确密码移除保护：EXE 字节级还原、vault 清除", restored);
+                Check("移除保护后提示文件一并清除", LockEngine.ReadHint(exe) == null);
                 log.AppendLine("ALL_OK");
             }
             catch (Exception ex) { log.AppendLine("EXCEPTION: " + ex); }
@@ -224,6 +234,7 @@ namespace TideLock
                     var vb = TideVault.BuildVault(keys, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32 }, "计算器.exe",
                         System.Security.Cryptography.RandomNumberGenerator.GetBytes(12), System.Security.Cryptography.RandomNumberGenerator.GetBytes(12));
                     File.WriteAllBytes(tmp + TideVault.VaultExt, vb);
+                    LockEngine.WriteHint(tmp, "我的常用密码");
                     new GuardWindow(tmp).Show(); break;
                 default:
                     if (!LockStore.Exists) LockStore.Initialize("test1234", new LockDb(), "测试");
@@ -256,6 +267,35 @@ namespace TideLock
                 };
                 w.Show();
             }
+        }
+
+        // ================= 全局异常兜底 + 崩溃日志 =================
+        // 日志：%LocalAppData%\TideLock\error.log（远程排查靠它）
+        public static void LogError(string source, Exception ex)
+        {
+            try
+            {
+                Directory.CreateDirectory(LockStore.DataDir);
+                File.AppendAllText(Path.Combine(LockStore.DataDir, "error.log"),
+                    $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{source}] v{Version}\n{ex}\n\n");
+            }
+            catch { }
+        }
+        public const string Version = "3.1.0";
+
+        void InstallGlobalErrorHandlers()
+        {
+            Dispatcher.UIThread.UnhandledException += (s, ev) =>
+            {
+                LogError("UI", ev.Exception);
+                ev.Handled = true;   // 不闪退：记录并提示，程序继续运行
+                try { MsgDialog.Show(ev.Exception.Message + "\n\n详细信息已记录到 error.log", "TideLock 出了点问题", error: true); }
+                catch { }
+            };
+            AppDomain.CurrentDomain.UnhandledException += (s, ev) =>
+                LogError("AppDomain", ev.ExceptionObject as Exception ?? new Exception(ev.ExceptionObject?.ToString()));
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, ev) =>
+            { LogError("Task", ev.Exception); ev.SetObserved(); };
         }
 
         public void OpenMain(string masterPw)

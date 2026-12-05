@@ -7,7 +7,7 @@
         Background="{DynamicResource Brush.Surface}">
     <DockPanel>
         <!-- ===== NavigationRail（MD3）===== -->
-        <Border DockPanel.Dock="Left" Width="88" Background="#F3EDF7">
+        <Border DockPanel.Dock="Left" Width="88" Background="{DynamicResource Brush.Rail}">
             <DockPanel>
                 <!-- 品牌 -->
                 <Border DockPanel.Dock="Top" Width="44" Height="44" CornerRadius="14"
@@ -18,7 +18,7 @@
                 </Border>
 
                 <!-- 底部状态 -->
-                <Border DockPanel.Dock="Bottom" Margin="0,0,0,14">
+                <Border DockPanel.Dock="Bottom" Margin="0,0,0,22">
                     <StackPanel Spacing="4" HorizontalAlignment="Center">
                         <Ellipse Width="8" Height="8" Fill="{DynamicResource Brush.Success}" HorizontalAlignment="Center"/>
                         <TextBlock Text="数据库已加密" FontSize="10" Foreground="{DynamicResource Brush.OnSurfaceVariant}"

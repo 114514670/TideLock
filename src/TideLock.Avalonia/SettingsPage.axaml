@@ -40,6 +40,16 @@
                 </StackPanel>
             </Border>
 
+            <Border Classes="card" Margin="0,0,0,12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="4" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock Text="数据目录" Classes="title"/>
+                        <TextBlock Classes="muted" Text="锁定数据库与运行日志（error.log）都在这里。出问题时把这个目录里的日志发给我即可。"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="md3 tonal" Content="打开目录" Click="OnOpenDataDir" VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
             <!-- 驻留说明 -->
             <Border Classes="tonal">
                 <StackPanel Spacing="4">

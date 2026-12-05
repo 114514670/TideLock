@@ -45,12 +45,12 @@
 #define RX (W_MAIN - 40)
 #define TRAILER_MAGIC "TLPK1"
 #define TRAILER_SIZE 13
-#define VER_TEXT "v3.0"
+#define VER_TEXT "v3.1"
 
 enum { PAGE_WELCOME, PAGE_PROGRESS, PAGE_DONE,
        PAGE_U_CONFIRM, PAGE_U_DONE };
 enum { BTN_NONE, BTN_BROWSE, BTN_INSTALL, BTN_CANCEL, BTN_DONE_RUN, BTN_CLOSE,
-       BTN_U_YES, BTN_U_NO, CHK_DESKTOP, CHK_FORCE6 };
+       BTN_U_YES, BTN_U_NO, CHK_DESKTOP, CHK_FORCE6, CHK_AUTOSTART };
 enum { PILL_FILLED, PILL_TONAL, PILL_TEXT, PILL_ERROR };
 
 typedef struct { RECT r; int id; const wchar_t *text; } Ctl;
@@ -61,7 +61,7 @@ static HFONT g_fH1, g_fH2, g_fTitle, g_fBody, g_fSmall, g_fLabel, g_fBtn, g_fPct
 static int g_page = PAGE_WELCOME;
 static Ctl g_ctls[16]; static int g_ctlCount;
 static int g_hover = BTN_NONE;
-static int g_checkDesktop = 1, g_force6 = 0;
+static int g_checkDesktop = 1, g_force6 = 0, g_checkAuto = 1;   /* 开机自启默认开 */
 static wchar_t g_dir[MAX_PATH] = L"";
 static wchar_t g_installingFile[MAX_PATH] = L"";
 static volatile LONG g_progress = 0;
@@ -308,7 +308,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     {
         RegSetValueExW(k, L"InstallDir", 0, REG_SZ, (BYTE *)g_dir, (DWORD)((wcslen(g_dir) + 1) * 2));
         RegSetValueExW(k, L"ExePath", 0, REG_SZ, (BYTE *)exePath, (DWORD)((wcslen(exePath) + 1) * 2));
-        RegSetValueExW(k, L"Version", 0, REG_SZ, (BYTE *)L"3.0.0", 12);
+        RegSetValueExW(k, L"Version", 0, REG_SZ, (BYTE *)L"3.1.0", 12);
         RegCloseKey(k);
     }
     logw(L"注册表已写入");
@@ -325,6 +325,20 @@ static DWORD WINAPI InstallThread(LPVOID arg)
         _snwprintf(lnk, 2 * MAX_PATH, L"%s\\TideLock.lnk", desk);
         if (CreateShortcut(lnk, exePath, L"潮汐应用锁 TideLock")) logw(L"桌面快捷方式已创建");
     }
+    /* 开机自启（用户级 Run 键，/tray 静默驻留） */
+    if (g_checkAuto)
+    {
+        HKEY rk;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                            0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &rk, NULL) == ERROR_SUCCESS)
+        {
+            wchar_t run[MAX_PATH * 2 + 16];
+            _snwprintf(run, MAX_PATH * 2 + 16, L"\"%s\" /tray", exePath);
+            RegSetValueExW(rk, L"TideLock", 0, REG_SZ, (BYTE *)run, (DWORD)((wcslen(run) + 1) * 2));
+            RegCloseKey(rk);
+            logw(L"开机自启已开启");
+        }
+    }
     InterlockedExchange(&g_progress, 900);
 
     wchar_t uninst[MAX_PATH * 2];
@@ -337,7 +351,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     {
         RegSetValueExW(k, L"DisplayName", 0, REG_SZ, (BYTE *)L"TideLock 应用锁（潮汐加密）", 52);
         RegSetValueExW(k, L"UninstallString", 0, REG_SZ, (BYTE *)ucmd, (DWORD)((wcslen(ucmd) + 1) * 2));
-        RegSetValueExW(k, L"DisplayVersion", 0, REG_SZ, (BYTE *)L"3.0.0", 12);
+        RegSetValueExW(k, L"DisplayVersion", 0, REG_SZ, (BYTE *)L"3.1.0", 12);
         RegSetValueExW(k, L"Publisher", 0, REG_SZ, (BYTE *)L"cyh", 8);
         RegSetValueExW(k, L"InstallLocation", 0, REG_SZ, (BYTE *)g_dir, (DWORD)((wcslen(g_dir) + 1) * 2));
         RegCloseKey(k);
@@ -548,8 +562,9 @@ static void LayoutCtls()
     {
     case PAGE_WELCOME:
         AddCtl(BTN_BROWSE, (RECT){ RX - 112, 250, RX, 294 }, L"浏览");
-        AddCtl(CHK_DESKTOP, (RECT){ CX, 322, CX + 320, 346 }, L"创建桌面快捷方式");
-        AddCtl(CHK_FORCE6, (RECT){ CX, 356, CX + 420, 380 }, L"强制安装 Win7 兼容版（.NET 6）");
+        AddCtl(CHK_AUTOSTART, (RECT){ CX, 322, CX + 460, 346 }, L"开机自启动（后台驻留，解锁窗秒出）");
+        AddCtl(CHK_DESKTOP, (RECT){ CX, 356, CX + 320, 380 }, L"创建桌面快捷方式");
+        AddCtl(CHK_FORCE6, (RECT){ CX, 390, CX + 420, 414 }, L"强制安装 Win7 兼容版（.NET 6）");
         AddCtl(BTN_INSTALL, (RECT){ RX - 168, by, RX, by + bh }, L"安装");
         AddCtl(BTN_CANCEL, (RECT){ RX - 292, by, RX - 180, by + bh }, L"取消");
         break;
@@ -615,6 +630,7 @@ static void Paint(HWND hwnd)
             if (c->id == BTN_BROWSE) PillBtn(dc, &c->r, c->text, PILL_TONAL, hot);
             else if (c->id == CHK_DESKTOP) CheckMd3(dc, &c->r, g_checkDesktop, c->text, hot);
             else if (c->id == CHK_FORCE6) CheckMd3(dc, &c->r, g_force6, c->text, hot);
+            else if (c->id == CHK_AUTOSTART) CheckMd3(dc, &c->r, g_checkAuto, c->text, hot);
             else if (c->id == BTN_INSTALL) PillBtn(dc, &c->r, c->text, PILL_FILLED, hot);
             else if (c->id == BTN_CANCEL) PillBtn(dc, &c->r, c->text, PILL_TEXT, hot);
         }
@@ -763,6 +779,7 @@ static void OnClick(int id)
     }
     case CHK_DESKTOP: g_checkDesktop = !g_checkDesktop; InvalidateRect(g_hwnd, NULL, FALSE); break;
     case CHK_FORCE6: g_force6 = !g_force6; InvalidateRect(g_hwnd, NULL, FALSE); break;
+    case CHK_AUTOSTART: g_checkAuto = !g_checkAuto; InvalidateRect(g_hwnd, NULL, FALSE); break;
     case BTN_CANCEL: PostQuitMessage(0); break;
     case BTN_CLOSE: PostQuitMessage(0); break;
     case BTN_INSTALL:

@@ -20,6 +20,8 @@ namespace TideLock
             else WarnBox.IsVisible = false;
         }
 
+        void OnPwChanged(object s, Avalonia.Controls.TextChangedEventArgs e) => StrengthL.Text = PwStrength.Assess(Pw1.Text);
+
         void OnCancel(object s, RoutedEventArgs e) => Close(false);
 
         void OnOk(object s, RoutedEventArgs e)
