@@ -37,10 +37,12 @@ namespace TideLock
                 d.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 var args = d.Args ?? Array.Empty<string>();
 
-                // Windows：guard 转发宿主 + 托盘
-                if (OperatingSystem.IsWindows()) Native.InitHostAndTray(this);
+                // Windows：guard 转发宿主 + 托盘（仅常驻/主程序进程；--guard 临时进程不建，避免托盘重复与转发错乱）
+                bool isGuard = args.Length >= 2 && args[0] == "--guard";
+                bool isTest = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TIDELOCK_TEST"));
+                if (OperatingSystem.IsWindows() && !isGuard && !isTest) Native.InitHostAndTray(this);
 
-                if (args.Length >= 2 && args[0] == "--guard")
+                if (isGuard)
                 {
                     var gw = new GuardWindow(args[1]);
                     if (gw.Invalid) { MsgDialog.Show("找不到封印文件（.tidevault），无法解锁：\n" + args[1] + "\n请用 TideLock 主程序检查该应用。"); }
@@ -96,6 +98,37 @@ namespace TideLock
                 bool restored = File.ReadAllBytes(exe).AsSpan().SequenceEqual(data) && !File.Exists(exe + TideVault.VaultExt);
                 Check("正确密码移除保护：EXE 字节级还原、vault 清除", restored);
                 Check("移除保护后提示文件一并清除", LockEngine.ReadHint(exe) == null);
+
+                // ---- 任意字符密码（字母/符号/中文）----
+                File.WriteAllBytes(exe, data);
+                const string pw2 = "Abc!123 中文密码";
+                LockEngine.LockApp(exe, pw2, "h2");
+                Check("任意字符密码上锁", LockEngine.GetState(exe) == LockEngine.GuardState.Locked);
+                bool oldRejected = false;
+                try { LockEngine.RemoveLock(exe, "1234"); } catch (Exception) { oldRejected = true; }
+                Check("任意字符密码：其他密码被拒绝", oldRejected && LockEngine.GetState(exe) == LockEngine.GuardState.Locked);
+                LockEngine.ChangePassword(exe, pw2, "newPw#9", "新提示", false);
+                bool oldRejected2 = false;
+                try { LockEngine.ChangePassword(exe, pw2, "x12345", null, false); } catch (Exception) { oldRejected2 = true; }
+                Check("改密码后旧密码失效、提示更新", oldRejected2 && LockEngine.ReadHint(exe) == "新提示");
+                Check("改密码失败不破坏原封印", LockEngine.GetState(exe) == LockEngine.GuardState.Locked);
+                LockEngine.RemoveLock(exe, "newPw#9");
+                Check("新密码可解锁还原", File.ReadAllBytes(exe).AsSpan().SequenceEqual(data));
+
+                // ---- 残留修复（运行期间被杀：原位=真 EXE，看门在 pending）----
+                LockEngine.LockApp(exe, "1234");
+                byte[] stubBytes = File.ReadAllBytes(exe);
+                File.WriteAllBytes(exe + ".tidepending", stubBytes);
+                File.WriteAllBytes(exe, data);   // 模拟已解封运行中
+                int repaired = LockEngine.RepairPending(new[] { exe });
+                Check("残留修复：看门放回原位、pending 清除", repaired == 1 && File.ReadAllBytes(exe).AsSpan().SequenceEqual(stubBytes) && !File.Exists(exe + ".tidepending"));
+                LockEngine.RemoveLock(exe, "1234");
+
+                // ---- 原子写入 ----
+                var af = Path.Combine(tmp, "atomic.bin");
+                LockStore.WriteAtomic(af, new byte[] { 1, 2, 3 });
+                LockStore.WriteAtomic(af, new byte[] { 9, 9 });
+                Check("原子写入覆盖正确", File.ReadAllBytes(af).AsSpan().SequenceEqual(new byte[] { 9, 9 }) && !File.Exists(af + ".tmp"));
                 log.AppendLine("ALL_OK");
             }
             catch (Exception ex) { log.AppendLine("EXCEPTION: " + ex); }
@@ -281,7 +314,7 @@ namespace TideLock
             }
             catch { }
         }
-        public const string Version = "3.1.0";
+        public const string Version = "3.1.1";
 
         void InstallGlobalErrorHandlers()
         {

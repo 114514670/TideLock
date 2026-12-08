@@ -4,6 +4,7 @@
 //  解锁: 密码验证 → 还原 → 运行 → 退出后自动重新封印
 // ============================================================
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
@@ -83,6 +84,44 @@ namespace TideLock
                 else File.WriteAllText(hp, hint.Trim());
             }
             catch { /* 提示写失败不影响上锁 */ }
+        }
+
+        /// <summary>更换应用密码：旧密码解封 → 新密码重新封印（原子写入，失败不影响原封印）</summary>
+        public static void ChangePassword(string exePath, string oldPassword, string newPassword, string newHint, bool keepOldHint)
+        {
+            var vaultPath = exePath + TideVault.VaultExt;
+            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
+            var info = OpenVault(vaultPath, oldPassword);
+            var iv1 = RandomNumberGenerator.GetBytes(12);
+            var iv2 = RandomNumberGenerator.GetBytes(12);
+            var newVault = TideVault.BuildVault(TideCore.LockKeys(newPassword), info.PlainBytes, Path.GetFileName(exePath), iv1, iv2);
+            LockStore.WriteAtomic(vaultPath, newVault);
+            if (!keepOldHint) WriteHint(exePath, newHint);
+        }
+
+        static TideVault.VaultInfo OpenVault(string vaultPath, string password)
+            => TideVault.OpenVault(TideCore.LockKeys(password), File.ReadAllBytes(vaultPath));
+
+        /// <summary>
+        /// 修复残留：TideLock 在应用运行期间被杀 → 原位是真 EXE、看门在 .tidepending。
+        /// 保护优先：把看门放回原位（封印里仍是上锁时的原始内容）。
+        /// </summary>
+        public static int RepairPending(IEnumerable<string> exePaths)
+        {
+            int n = 0;
+            foreach (var exePath in exePaths)
+            {
+                try
+                {
+                    var pending = exePath + ".tidepending";
+                    if (!File.Exists(pending) || !File.Exists(exePath) || !File.Exists(exePath + TideVault.VaultExt)) continue;
+                    File.Copy(pending, exePath, true);     // 看门覆盖回原位
+                    File.Delete(pending);
+                    n++;
+                }
+                catch { }
+            }
+            return n;
         }
 
         /// <summary>读取密码提示（无则 null）</summary>

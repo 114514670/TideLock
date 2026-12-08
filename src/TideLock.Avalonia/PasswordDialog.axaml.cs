@@ -8,6 +8,7 @@ namespace TideLock
         public enum Mode { SetLock, ChangePw }
         readonly Mode _mode;
         public string Password1, Hint;
+        public bool HintTouched;
 
         public PasswordDialog(string itemName, Mode mode)
         {
@@ -17,7 +18,7 @@ namespace TideLock
             TitleText.Text = mode == Mode.SetLock ? $"为「{itemName}」设置密码" : "设置新的应用密码";
             SubText.Text = "此密码只保护这一个应用，与主密码相互独立。";
             if (mode == Mode.SetLock) HintBox.IsVisible = true;
-            else WarnBox.IsVisible = false;
+            else { HintBox.IsVisible = true; HintBox.Watermark = "新提示（可选；留空则清除旧提示）"; HintBox.TextChanged += (_, _) => HintTouched = true; WarnBox.IsVisible = false; }
         }
 
         void OnPwChanged(object s, Avalonia.Controls.TextChangedEventArgs e) => StrengthL.Text = PwStrength.Assess(Pw1.Text);
@@ -30,7 +31,7 @@ namespace TideLock
             if (p1.Length < 4) { MsgDialog.Show("密码至少 4 位。", owner: this); Pw1.Focus(); return; }
             if (p1 != (Pw2.Text ?? "")) { MsgDialog.Show("两次输入不一致。", owner: this); Pw2.Focus(); return; }
             Password1 = p1;
-            Hint = _mode == Mode.SetLock ? HintBox.Text : null;
+            Hint = HintBox.Text;
             Close(true);
         }
     }

@@ -45,7 +45,7 @@
 #define RX (W_MAIN - 40)
 #define TRAILER_MAGIC "TLPK1"
 #define TRAILER_SIZE 13
-#define VER_TEXT "v3.1"
+#define VER_TEXT "v3.1.1"
 
 enum { PAGE_WELCOME, PAGE_PROGRESS, PAGE_DONE,
        PAGE_U_CONFIRM, PAGE_U_DONE };
@@ -251,6 +251,66 @@ static BOOL CreateShortcut(const wchar_t *lnkPath, const wchar_t *target, const 
 }
 
 /* ---------------- 安装线程 ---------------- */
+/* 目录安全：拒绝盘根 / 系统目录（卸载 rmdir /s /q 的护栏，也防误装） */
+static BOOL IsDangerousDir(const wchar_t *d)
+{
+    size_t n = wcslen(d);
+    while (n > 0 && d[n - 1] == L'\\') n--;           // 去尾斜杠
+    if (n <= 3) return TRUE;                              // 盘根（如 C:/）
+    wchar_t sys[MAX_PATH * 2];
+    UINT l = GetWindowsDirectoryW(sys, MAX_PATH * 2);
+    if (l > 0 && _wcsnicmp(d, sys, l) == 0 && (d[l] == 0 || d[l] == L'\\')) return TRUE;
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILES, NULL, 0, sys)) && _wcsnicmp(d, sys, wcslen(sys)) == 0) return TRUE;
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILESX86, NULL, 0, sys)) && _wcsnicmp(d, sys, wcslen(sys)) == 0) return TRUE;
+    wchar_t prof[MAX_PATH * 2];
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROFILE, NULL, 0, prof)))
+    {
+        size_t pl = wcslen(prof);
+        if (_wcsnicmp(d, prof, pl) == 0 && (d[pl] == 0 || (d[pl] == L'\\' && wcschr(d + pl + 1, L'\\') == NULL && wcslen(d + pl + 1) == 0))) return TRUE;
+    }
+    return FALSE;
+}
+
+/* 把自身 PE 部分（不含 payload）复制为 uninstall.exe，卸载不依赖安装包原位置 */
+static BOOL WriteUninstaller(const wchar_t *dir)
+{
+    wchar_t self[MAX_PATH * 2];
+    if (!GetModuleFileNameW(NULL, self, 2 * MAX_PATH)) return FALSE;
+    HANDLE in = CreateFileW(self, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (in == INVALID_HANDLE_VALUE) return FALSE;
+    LARGE_INTEGER sz; if (!GetFileSizeEx(in, &sz)) { CloseHandle(in); return FALSE; }
+    /* InstallThread 已加载 payload，g_zipLen 可用；万一为 0 则整文件复制 */
+    LONGLONG peSize = g_zipLen ? (sz.QuadPart - (LONGLONG)g_zipLen - TRAILER_SIZE) : sz.QuadPart;
+    wchar_t outPath[MAX_PATH * 2];
+    _snwprintf(outPath, 2 * MAX_PATH, L"%s\\uninstall.exe", dir);
+    HANDLE out = CreateFileW(outPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    if (out == INVALID_HANDLE_VALUE) { CloseHandle(in); return FALSE; }
+    unsigned char buf[65536]; DWORD rd = 0, wr = 0; LONGLONG left = peSize; BOOL ok = TRUE;
+    while (left > 0)
+    {
+        DWORD want = (DWORD)(left > (LONGLONG)sizeof(buf) ? sizeof(buf) : left);
+        if (!ReadFile(in, buf, want, &rd, NULL) || rd != want) { ok = FALSE; break; }
+        if (!WriteFile(out, buf, rd, &wr, NULL) || wr != rd) { ok = FALSE; break; }
+        left -= rd;
+    }
+    CloseHandle(out); CloseHandle(in);
+    return ok;
+}
+
+/* 升级安装前关闭驻留的 TideLock（否则 TideLock.exe 被占用无法覆盖） */
+static void StopRunningTideLock()
+{
+    STARTUPINFOW si; memset(&si, 0, sizeof(si)); si.cb = sizeof(si);
+    PROCESS_INFORMATION pi; memset(&pi, 0, sizeof(pi));
+    wchar_t cmd[128]; wcscpy(cmd, L"cmd.exe /C taskkill /F /IM TideLock.exe >NUL 2>&1");
+    if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
+    {
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    }
+    Sleep(400);
+}
+
 static DWORD WINAPI InstallThread(LPVOID arg)
 {
     (void)arg;
@@ -272,6 +332,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     }
 
     EnsureDir(g_dir);
+    StopRunningTideLock();
 
     int failed = 0, count = 0;
     const char *group = g_isWin7Class ? "payload/net6/" : "payload/net10/";
@@ -308,7 +369,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     {
         RegSetValueExW(k, L"InstallDir", 0, REG_SZ, (BYTE *)g_dir, (DWORD)((wcslen(g_dir) + 1) * 2));
         RegSetValueExW(k, L"ExePath", 0, REG_SZ, (BYTE *)exePath, (DWORD)((wcslen(exePath) + 1) * 2));
-        RegSetValueExW(k, L"Version", 0, REG_SZ, (BYTE *)L"3.1.0", 12);
+        RegSetValueExW(k, L"Version", 0, REG_SZ, (BYTE *)L"3.1.1", 12);
         RegCloseKey(k);
     }
     logw(L"注册表已写入");
@@ -344,14 +405,16 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     wchar_t uninst[MAX_PATH * 2];
     GetModuleFileNameW(NULL, uninst, 2 * MAX_PATH);
     wchar_t ucmd[MAX_PATH * 2];
+    if (WriteUninstaller(g_dir))
+        _snwprintf(uninst, 2 * MAX_PATH, L"%s\\uninstall.exe", g_dir);   // 卸载不依赖安装包原位置
     _snwprintf(ucmd, 2 * MAX_PATH, L"\"%s\" --uninstall", uninst);
     if (RegCreateKeyExW(HKEY_CURRENT_USER,
         L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TideLock", 0, NULL,
         REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS)
     {
-        RegSetValueExW(k, L"DisplayName", 0, REG_SZ, (BYTE *)L"TideLock 应用锁（潮汐加密）", 52);
+        RegSetValueExW(k, L"DisplayName", 0, REG_SZ, (BYTE *)L"TideLock 应用锁（潮汐加密）", (DWORD)((wcslen(L"TideLock 应用锁（潮汐加密）") + 1) * 2));
         RegSetValueExW(k, L"UninstallString", 0, REG_SZ, (BYTE *)ucmd, (DWORD)((wcslen(ucmd) + 1) * 2));
-        RegSetValueExW(k, L"DisplayVersion", 0, REG_SZ, (BYTE *)L"3.1.0", 12);
+        RegSetValueExW(k, L"DisplayVersion", 0, REG_SZ, (BYTE *)L"3.1.1", 12);
         RegSetValueExW(k, L"Publisher", 0, REG_SZ, (BYTE *)L"cyh", 8);
         RegSetValueExW(k, L"InstallLocation", 0, REG_SZ, (BYTE *)g_dir, (DWORD)((wcslen(g_dir) + 1) * 2));
         RegCloseKey(k);
@@ -369,6 +432,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
 static DWORD WINAPI UninstallThread(LPVOID arg)
 {
     (void)arg;
+    StopRunningTideLock();
     wchar_t path[MAX_PATH * 2];
     if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROGRAMS, NULL, 0, path)))
     {
@@ -394,14 +458,26 @@ static DWORD WINAPI UninstallThread(LPVOID arg)
     logw(L"注册表已清理");
     InterlockedExchange(&g_progress, 600);
 
-    wchar_t cmd[MAX_PATH * 4];
-    _snwprintf(cmd, 4 * MAX_PATH,
-        L"cmd.exe /C ping 127.0.0.1 -n 3 > NUL & rmdir /s /q \"%s\"", g_uninstDir);
-    STARTUPINFOW si; memset(&si, 0, sizeof(si)); si.cb = sizeof(si);
-    PROCESS_INFORMATION pi; memset(&pi, 0, sizeof(pi));
-    CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
-    if (pi.hProcess) CloseHandle(pi.hProcess);
-    if (pi.hThread) CloseHandle(pi.hThread);
+    /* 只删"确属 TideLock 安装"的目录：非系统目录 + 里面有 uninstall.exe（我们自己刚放进去的） */
+    wchar_t marker[MAX_PATH * 2];
+    _snwprintf(marker, 2 * MAX_PATH, L"%s\\uninstall.exe", g_uninstDir);
+    wchar_t exeMark[MAX_PATH * 2];
+    _snwprintf(exeMark, 2 * MAX_PATH, L"%s\\TideLock.exe", g_uninstDir);
+    if (!g_uninstDir[0] || IsDangerousDir(g_uninstDir) || (GetFileAttributesW(marker) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW(exeMark) == INVALID_FILE_ATTRIBUTES))
+    {
+        logw(L"安装目录不含 TideLock 文件，已跳过删除（请手动清理）");
+    }
+    else
+    {
+        wchar_t cmd[MAX_PATH * 4];
+        _snwprintf(cmd, 4 * MAX_PATH,
+            L"cmd.exe /C ping 127.0.0.1 -n 3 > NUL & rmdir /s /q \"%s\"", g_uninstDir);
+        STARTUPINFOW si; memset(&si, 0, sizeof(si)); si.cb = sizeof(si);
+        PROCESS_INFORMATION pi; memset(&pi, 0, sizeof(pi));
+        CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+        if (pi.hProcess) CloseHandle(pi.hProcess);
+        if (pi.hThread) CloseHandle(pi.hThread);
+    }
     InterlockedExchange(&g_progress, 1000);
     InterlockedExchange(&g_installDone, 1);
     InvalidateRect(g_hwnd, NULL, FALSE);
@@ -789,6 +865,12 @@ static void OnClick(int id)
             if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, base)))
                 _snwprintf(g_dir, MAX_PATH, L"%s\\TideLock", base);
             else wcscpy(g_dir, L"C:\\TideLock");
+        }
+        if (IsDangerousDir(g_dir))
+        {
+            MessageBoxW(g_hwnd, L"不能安装到磁盘根目录、系统目录或用户目录根。\n请选择一个专门的文件夹（例如 D:\\TideLock）。",
+                        L"TideLock 安装", MB_OK | MB_ICONWARNING);
+            break;
         }
         g_page = PAGE_PROGRESS; g_ctlCount = 0;
         g_installDone = 0; g_logCount = 0;

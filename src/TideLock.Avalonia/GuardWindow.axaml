@@ -6,7 +6,7 @@
         WindowStartupLocation="CenterScreen" CanResize="False"
         SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" Focusable="True"
-        KeyDown="OnKey">
+        KeyDown="OnKey" TextInput="OnTextInput">
     <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
             BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
             Padding="20,10,20,18">

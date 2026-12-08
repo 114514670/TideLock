@@ -17,7 +17,8 @@ namespace TideLock
     {
         public string ExePath { get; set; }        // stub 所在位置（原 exe 路径）
         public string Name { get; set; }           // 显示名
-        public string IconPath { get; set; }       // 备用图标（可空）
+        public string IconPath { get; set; }       // 上锁时保存的原图标（PNG，可空）
+        public string Hint { get; set; }            // 应用密码提示（副本，看门读 sidecar）
         public long LockedAt { get; set; }
     }
 
@@ -48,12 +49,28 @@ namespace TideLock
         // ---- 保存（重新封印整个库）----
         public static void Save(string masterPassword, LockDb db)
         {
-            var json = JsonSerializer.Serialize(db, new JsonSerializerOptions { WriteIndented = false });
+            // JSON 非法（如路径含非法字符）必须在加密前暴露，否则加密后永远打不开
+            string json;
+            try { json = JsonSerializer.Serialize(db, new JsonSerializerOptions { WriteIndented = false }); }
+            catch (Exception e) { throw new InvalidOperationException("锁定数据库序列化失败：" + e.Message); }
             var keys = TideCore.LockKeys(masterPassword);
             var iv1 = RandomNumberGenerator.GetBytes(12);
             var iv2 = RandomNumberGenerator.GetBytes(12);
             var seal = TideCore.SealBytes(keys, Encoding.UTF8.GetBytes(json), iv1, iv2, TideCore.SiteSalt);
-            File.WriteAllBytes(StorePath, seal);
+            WriteAtomic(StorePath, seal);
+        }
+
+        // 原子写入：先写临时文件再替换，断电/被杀不会留下半个文件
+        static readonly object _ioLock = new object();
+        public static void WriteAtomic(string path, byte[] data)
+        {
+            lock (_ioLock)
+            {
+                var tmp = path + ".tmp";
+                File.WriteAllBytes(tmp, data);
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(tmp, path);
+            }
         }
 
         // ---- 读取并验证主密码；密码错返回 null ----
@@ -61,14 +78,17 @@ namespace TideLock
         {
             if (!Exists) return null;
             byte[] seal;
-            try { seal = File.ReadAllBytes(StorePath); } catch { return null; }
+            try { seal = File.ReadAllBytes(StorePath); }
+            catch (Exception e) { throw new InvalidOperationException("无法读取锁定数据库：" + e.Message); }
             try
             {
                 var plain = TideCore.UnsealBytes(TideCore.LockKeys(masterPassword), seal);
-                return JsonSerializer.Deserialize<LockDb>(plain);
+                var db = JsonSerializer.Deserialize<LockDb>(plain);
+                if (db == null || db.Apps == null) throw new JsonException("结构不完整");
+                return db;
             }
             catch (CryptographicException) { return null; }   // 密码错（GCM tag 不符）
-            catch { return null; }
+            catch (Exception e) { throw new InvalidOperationException("锁定数据库文件已损坏（不是密码问题）：" + e.Message); }
         }
 
         // ---- 主密码校验块（首次设置/修改时写入，不动库本体）----
@@ -79,7 +99,7 @@ namespace TideLock
             var iv1 = RandomNumberGenerator.GetBytes(12);
             var iv2 = RandomNumberGenerator.GetBytes(12);
             var seal = TideCore.SealBytes(keys, CheckMagic, iv1, iv2, TideCore.SiteSalt);
-            File.WriteAllBytes(Path.Combine(DataDir, "check.tide"), seal);
+            WriteAtomic(Path.Combine(DataDir, "check.tide"), seal);
         }
 
         public static bool VerifyCheck(string masterPassword)

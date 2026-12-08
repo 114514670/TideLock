@@ -41,6 +41,7 @@ namespace TideLock
             }
 
             AppName.Text = Path.GetFileNameWithoutExtension(exePath);
+            Opened += (_, _) => Focus();
             var bmp = AppScanner.GetIcon(exePath, 48);
             if (bmp != null) AppIcon.Source = bmp; else AppIcon.IsVisible = false;
 
@@ -109,12 +110,26 @@ namespace TideLock
         {
             if (_busy) return;
             var k = e.Key;
-            if (k >= Key.D0 && k <= Key.D9) _pw.Append((char)('0' + (k - Key.D0)));
-            else if (k >= Key.NumPad0 && k <= Key.NumPad9) _pw.Append((char)('0' + (k - Key.NumPad0)));
-            else if (k == Key.Back) { if (_pw.Length > 0) _pw.Length--; }
+            // 字符输入统一走 TextInput（支持字母/符号/输入法，与"设置密码"允许任意字符保持一致）
+            if (k == Key.Back) { if (_pw.Length > 0) _pw.Length--; }
             else if (k == Key.Enter) { TryUnlock(); e.Handled = true; return; }
             else if (k == Key.Escape) { Close(); e.Handled = true; return; }
             else return;
+            RefreshDots();
+            StatusL.Text = " ";
+            StatusL.Foreground = (IBrush)Application.Current.FindResource("Brush.OnSurfaceVariant");
+            e.Handled = true;
+        }
+
+        void OnTextInput(object s, TextInputEventArgs e)
+        {
+            if (_busy || string.IsNullOrEmpty(e.Text)) return;
+            foreach (var ch in e.Text)
+            {
+                if (char.IsControl(ch)) continue;
+                if (_pw.Length >= 64) break;
+                _pw.Append(ch);
+            }
             RefreshDots();
             StatusL.Text = " ";
             StatusL.Foreground = (IBrush)Application.Current.FindResource("Brush.OnSurfaceVariant");
@@ -140,59 +155,14 @@ namespace TideLock
             string path = _exePath;
             Task.Run(() =>
             {
-                byte[] vaultBytes;
-                try { vaultBytes = File.ReadAllBytes(path + TideVault.VaultExt); }
-                catch (Exception ex) { return Fail("读取封印失败：" + ex.Message); }
-
-                TideVault.VaultInfo info;
-                try { info = TideVault.OpenVault(TideCore.LockKeys(password), vaultBytes); }
-                catch (CryptographicException) { return Fail("PASSWORD_WRONG"); }
-                catch (Exception ex) { return Fail("封印解析失败：" + ex.Message); }
-
-                Dispatcher.UIThread.Post(() => SetStatus("已解锁，正在启动…"));
-
-                var pending = path + ".tidepending";
                 try
                 {
-                    try { File.Delete(pending); } catch { }
-                    File.Move(path, pending);
-                    File.WriteAllBytes(path, info.PlainBytes);
+                    // 统一走 LockEngine（含启动失败回滚：还原看门，不留未保护状态）
+                    LockEngine.GuardUnlockAndRun(path, password, s2 => Dispatcher.UIThread.Post(() => SetStatus(s2)));
+                    Dispatcher.UIThread.Post(Close);
                 }
-                catch (Exception ex) { return Fail("还原文件失败：" + ex.Message); }
-
-                try
-                {
-                    var psi = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = path,
-                        WorkingDirectory = Path.GetDirectoryName(path) ?? "",
-                        UseShellExecute = true
-                    };
-                    using var proc = System.Diagnostics.Process.Start(psi);
-                    if (proc == null) return Fail("目标启动失败");
-                    proc.WaitForExit();
-                }
-                catch (Exception ex) { return Fail("启动失败：" + ex.Message); }
-
-                Dispatcher.UIThread.Post(() => SetStatus("目标已退出，正在重新封印…"));
-
-                try
-                {
-                    byte[] again = File.ReadAllBytes(path);
-                    var iv1 = RandomNumberGenerator.GetBytes(12);
-                    var iv2 = RandomNumberGenerator.GetBytes(12);
-                    var keys = TideCore.LockKeys(password);
-                    var vault2 = TideVault.BuildVault(keys, again, Path.GetFileName(path), iv1, iv2);
-                    File.WriteAllBytes(path + TideVault.VaultExt, vault2);
-
-                    var stub = LockEngine.StubTemplatePath;
-                    if (File.Exists(stub)) File.Copy(stub, path, true);
-                    try { File.Delete(pending); } catch { }
-                }
-                catch (Exception ex) { return Fail("重新封印失败，请打开 TideLock 检查：" + ex.Message); }
-
-                Dispatcher.UIThread.Post(Close);
-                return true;
+                catch (CryptographicException) { Fail("PASSWORD_WRONG"); }
+                catch (Exception ex) { Fail("解锁失败：" + ex.Message); }
             });
         }
 

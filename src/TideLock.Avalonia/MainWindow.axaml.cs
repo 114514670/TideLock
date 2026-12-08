@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using System.Linq;
+using Avalonia.Threading;
 
 namespace TideLock
 {
@@ -18,6 +20,14 @@ namespace TideLock
             Db = LockStore.Open(masterPassword) ?? new LockDb();
             _appsPage = new AppsPage(this);
             Nav.SelectedIndex = 0;
+
+            // 修复残留（上次运行期间被杀）：看门放回原位，保护优先
+            var paths = Db.Apps.Select(a => a.ExePath).ToList();
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                int n = LockEngine.RepairPending(paths);
+                if (n > 0) Dispatcher.UIThread.Post(() => MsgDialog.Show($"检测到 {n} 个应用上次未正常重新上锁，已自动恢复保护。"));
+            });
         }
 
         internal void SaveDb() => LockStore.Save(MasterPassword, Db);

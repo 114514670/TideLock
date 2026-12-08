@@ -16,10 +16,36 @@ namespace TideLock
         public string ExePath;
         public string Name;
         public string SourceDir;
+        public Avalonia.Media.Imaging.Bitmap Icon;   // 内存缓存
     }
 
     public static class AppScanner
     {
+        // ---- 图标持久化：已上锁应用原位是看门程序，需用上锁前保存的原图标 ----
+        public static string SaveIcon(string exePath, string name)
+        {
+            try
+            {
+                var bmp = GetIcon(exePath, 48);
+                if (bmp == null) return null;
+                var dir = Path.Combine(LockStore.DataDir, "icons");
+                Directory.CreateDirectory(dir);
+                var file = Path.Combine(dir, Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(exePath.ToLowerInvariant()))) + ".png");
+                bmp.Save(file);
+                return file;
+            }
+            catch { return null; }
+        }
+        public static Avalonia.Media.Imaging.Bitmap LoadIcon(string path)
+        {
+            try { return File.Exists(path) ? new Avalonia.Media.Imaging.Bitmap(path) : null; }
+            catch { return null; }
+        }
+        public static void DeleteIcon(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+        }
+
         [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
         class ShellLinkObject { }
 
@@ -89,15 +115,20 @@ namespace TideLock
                     hIcon = large[0] != IntPtr.Zero ? large[0] : small[0];
                 if (hIcon == IntPtr.Zero) return null;
 
-                if (!GetIconInfo(hIcon, out var ii)) return null;
+                if (!GetIconInfo(hIcon, out var ii)) { DestroyIcon(hIcon); return null; }
+                void FreeGdi()
+                {
+                    if (ii.hbmColor != IntPtr.Zero) DeleteObject(ii.hbmColor);
+                    if (ii.hbmMask != IntPtr.Zero) DeleteObject(ii.hbmMask);
+                }
                 int w = 0, h = 0;
                 if (ii.hbmColor != IntPtr.Zero)
                 {
                     var bm = new BITMAP();
-                    GetObjectW(ii.hbmColor, Marshal.SizeOf<BITMAP>(), ref bm);
+                    if (GetObjectW(ii.hbmColor, Marshal.SizeOf<BITMAP>(), ref bm) == 0) { FreeGdi(); DestroyIcon(hIcon); return null; }
                     w = bm.bmWidth; h = bm.bmHeight;
                 }
-                if (w <= 0 || h <= 0) return null;
+                if (w <= 0 || h <= 0 || w > 512 || h > 512) { FreeGdi(); DestroyIcon(hIcon); return null; }
 
                 var bi = new BITMAPINFOHEADER
                 {
@@ -108,8 +139,9 @@ namespace TideLock
                 int stride = w * 4;
                 var buf = Marshal.AllocHGlobal(stride * h);
                 var hdc = CreateCompatibleDC(IntPtr.Zero);
-                GetDIBits(hdc, ii.hbmColor, 0, (uint)h, buf, ref bi, 0);
+                int got = GetDIBits(hdc, ii.hbmColor, 0, (uint)h, buf, ref bi, 0);
                 DeleteDC(hdc);
+                if (got == 0) { Marshal.FreeHGlobal(buf); FreeGdi(); DestroyIcon(hIcon); return null; }
 
                 var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
                 using (var l = wb.Lock())
@@ -131,8 +163,8 @@ namespace TideLock
                     }
                 }
                 Marshal.FreeHGlobal(buf);
-                if (ii.hbmColor != IntPtr.Zero) DeleteObject(ii.hbmColor);
-                if (ii.hbmMask != IntPtr.Zero) DeleteObject(ii.hbmMask);
+                FreeGdi();
+                DestroyIcon(hIcon);
                 return wb;
             }
             catch { return null; }

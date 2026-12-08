@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -24,7 +25,16 @@ namespace TideLock
             var pw = Pw.Text ?? "";
             if (pw.Length == 0) { Pw.Focus(); return; }
             IsEnabled = false;
-            var db = await Task.Run(() => LockStore.Open(pw));
+            LockDb db = null;
+            try { db = await Task.Run(() => LockStore.Open(pw)); }
+            catch (InvalidOperationException ex)
+            {
+                IsEnabled = true;
+                Err.Text = ex.Message + "\n请把数据目录里的 error.log 和 store.tide 发给开发者。";
+                App.LogError("UnlockStore", ex);
+                Err.IsVisible = true;
+                return;
+            }
             IsEnabled = true;
             if (db == null)
             {

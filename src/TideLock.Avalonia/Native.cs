@@ -107,9 +107,14 @@ namespace TideLock
                 {
                     var cmd = $"\"{Environment.ProcessPath}\" /tray\0";
                     var bytes = System.Text.Encoding.Unicode.GetBytes(cmd);
-                    RegSetValueExW(k, RunName, 0, REG_SZ, bytes, bytes.Length);
+                    int rc = RegSetValueExW(k, RunName, 0, REG_SZ, bytes, bytes.Length);
+                    if (rc != 0) throw new InvalidOperationException("注册表写入失败（错误 " + rc + "）");
                 }
-                else RegDeleteValueW(k, RunName);
+                else
+                {
+                    int rc = RegDeleteValueW(k, RunName);
+                    if (rc != 0 && rc != 2) throw new InvalidOperationException("注册表删除失败（错误 " + rc + "）");   // 2 = 本来就不存在
+                }
             }
             finally { RegCloseKey(k); }
         }
@@ -169,7 +174,7 @@ namespace TideLock
             if (!IsWin || !_trayOn) return;
             try
             {
-                _nid.uFlags = NIF_INFO;
+                _nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO;
                 _nid.szInfoTitle = title;
                 _nid.szInfo = text;
                 Shell_NotifyIconW(NIM_MODIFY, _nid);
