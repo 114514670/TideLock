@@ -3,6 +3,7 @@
 // ============================================================
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -211,6 +212,11 @@ namespace TideLock
                 if (!Directory.Exists(d)) continue;
                 try
                 {
+                    foreach (var f in Directory.EnumerateFiles(d, "*.exe", SearchOption.TopDirectoryOnly))
+                    {
+                        if (seen.ContainsKey(f) || f.IndexOf("unins", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        seen[f] = new AppItem { ExePath = f, Name = Path.GetFileNameWithoutExtension(f), SourceDir = d };
+                    }
                     foreach (var sub in Directory.EnumerateDirectories(d))
                     {
                         try
@@ -228,7 +234,10 @@ namespace TideLock
                 catch { }
             }
 
-            var list = new List<AppItem>(seen.Values);
+            // 不列出 TideLock 自身目录下的文件
+            var selfDir = Path.GetDirectoryName(Environment.ProcessPath) ?? "";
+            var list = seen.Values.Where(a => selfDir.Length == 0 ||
+                    !a.ExePath.StartsWith(selfDir, StringComparison.OrdinalIgnoreCase)).ToList();
             list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
             return list;
         }

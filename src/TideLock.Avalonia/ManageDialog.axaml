@@ -14,7 +14,7 @@
                 <TextBlock x:Name="PathText" Classes="label" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
 
-            <TextBox x:Name="Pw" Classes="md3" PasswordChar="●" Watermark="该应用的密码" KeyDown="OnEnter"/>
+            <TextBox x:Name="Pw" Classes="md3" PasswordChar="●" MaxLength="64" Watermark="该应用的密码" KeyDown="OnEnter"/>
             <TextBlock x:Name="Err" Text="密码不正确" Classes="muted" Foreground="{DynamicResource Brush.Error}" IsVisible="False"/>
 
             <Grid ColumnDefinitions="*,10,*" Margin="0,4,0,0">

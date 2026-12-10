@@ -13,7 +13,7 @@
                 <TextBlock Text="输入主密码" FontSize="24" FontWeight="Normal" Foreground="{DynamicResource Brush.OnSurface}"/>
                 <TextBlock Classes="muted" Text="打开 TideLock 管理器"/>
             </StackPanel>
-            <TextBox x:Name="Pw" Classes="md3" PasswordChar="●" Watermark="主密码" KeyDown="OnEnter"/>
+            <TextBox x:Name="Pw" Classes="md3" PasswordChar="●" MaxLength="64" Watermark="主密码" KeyDown="OnEnter"/>
             <TextBlock x:Name="Err" Text="密码不正确" Classes="muted" Foreground="{DynamicResource Brush.Error}" IsVisible="False"/>
             <Button Classes="md3" Content="解锁" Click="OnOk" HorizontalAlignment="Stretch" Margin="0,4,0,0"/>
         </StackPanel>

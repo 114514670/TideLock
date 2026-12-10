@@ -25,6 +25,18 @@ namespace TideLock
             else dlg.Show();
         }
 
+        public static async System.Threading.Tasks.Task<bool?> AskAsync(string text, string title, Window owner = null, string okText = "确定")
+        {
+            var dlg = new MsgDialog();
+            dlg.TitleText.Text = title; dlg.BodyText.Text = text;
+            dlg.CancelBtn.IsVisible = true;
+            dlg.OkBtn.Content = okText;
+            owner ??= App.ActiveWindow;
+            if (owner != null && owner.IsVisible) return await dlg.ShowDialog<bool?>(owner);
+            dlg.Show();
+            return null;
+        }
+
         void OnOk(object s, RoutedEventArgs e) => Close(true);
         void OnCancel(object s, RoutedEventArgs e) => Close(false);
     }

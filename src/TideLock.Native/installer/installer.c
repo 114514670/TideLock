@@ -45,7 +45,7 @@
 #define RX (W_MAIN - 40)
 #define TRAILER_MAGIC "TLPK1"
 #define TRAILER_SIZE 13
-#define VER_TEXT "v3.1.1"
+#define VER_TEXT "v3.2.0"
 
 enum { PAGE_WELCOME, PAGE_PROGRESS, PAGE_DONE,
        PAGE_U_CONFIRM, PAGE_U_DONE };
@@ -369,7 +369,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     {
         RegSetValueExW(k, L"InstallDir", 0, REG_SZ, (BYTE *)g_dir, (DWORD)((wcslen(g_dir) + 1) * 2));
         RegSetValueExW(k, L"ExePath", 0, REG_SZ, (BYTE *)exePath, (DWORD)((wcslen(exePath) + 1) * 2));
-        RegSetValueExW(k, L"Version", 0, REG_SZ, (BYTE *)L"3.1.1", 12);
+        RegSetValueExW(k, L"Version", 0, REG_SZ, (BYTE *)L"3.2.0", 12);
         RegCloseKey(k);
     }
     logw(L"注册表已写入");
@@ -414,7 +414,7 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     {
         RegSetValueExW(k, L"DisplayName", 0, REG_SZ, (BYTE *)L"TideLock 应用锁（潮汐加密）", (DWORD)((wcslen(L"TideLock 应用锁（潮汐加密）") + 1) * 2));
         RegSetValueExW(k, L"UninstallString", 0, REG_SZ, (BYTE *)ucmd, (DWORD)((wcslen(ucmd) + 1) * 2));
-        RegSetValueExW(k, L"DisplayVersion", 0, REG_SZ, (BYTE *)L"3.1.1", 12);
+        RegSetValueExW(k, L"DisplayVersion", 0, REG_SZ, (BYTE *)L"3.2.0", 12);
         RegSetValueExW(k, L"Publisher", 0, REG_SZ, (BYTE *)L"cyh", 8);
         RegSetValueExW(k, L"InstallLocation", 0, REG_SZ, (BYTE *)g_dir, (DWORD)((wcslen(g_dir) + 1) * 2));
         RegCloseKey(k);

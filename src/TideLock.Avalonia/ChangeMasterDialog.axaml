@@ -13,9 +13,9 @@
                 <TextBlock Text="修改主密码" FontSize="22" FontWeight="Normal" Foreground="{DynamicResource Brush.OnSurface}"/>
                 <TextBlock Classes="muted" Text="锁定数据库将用新密码重新封印；各应用密码不受影响。"/>
             </StackPanel>
-            <TextBox x:Name="PwOld" Classes="md3" PasswordChar="●" Watermark="当前主密码"/>
-            <TextBox x:Name="Pw1" Classes="md3" PasswordChar="●" Watermark="新主密码（至少 4 位）"/>
-            <TextBox x:Name="Pw2" Classes="md3" PasswordChar="●" Watermark="再次输入新密码"/>
+            <TextBox x:Name="PwOld" Classes="md3" PasswordChar="●" MaxLength="64" Watermark="当前主密码"/>
+            <TextBox x:Name="Pw1" Classes="md3" PasswordChar="●" MaxLength="64" Watermark="新主密码（至少 4 位）"/>
+            <TextBox x:Name="Pw2" Classes="md3" PasswordChar="●" MaxLength="64" Watermark="再次输入新密码"/>
             <Grid ColumnDefinitions="*,12,*" Margin="0,4,0,0">
                 <Button Classes="md3 text" Content="取消" Click="OnCancel" IsCancel="True" HorizontalAlignment="Stretch"/>
                 <Button Grid.Column="2" Classes="md3" Content="确认修改" Click="OnOk" IsDefault="True" HorizontalAlignment="Stretch"/>

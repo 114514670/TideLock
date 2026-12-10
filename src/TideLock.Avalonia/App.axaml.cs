@@ -16,6 +16,7 @@ namespace TideLock
         public static bool Unlocked = false;
         public static string MasterPassword;
         public static MainWindow MainWin;
+        public static int RunningGuards;          // 正处于"解锁运行中"的应用数（退出前提示）
         public static IClassicDesktopStyleApplicationLifetime Lifetime;
 
         public override void Initialize()
@@ -260,6 +261,7 @@ namespace TideLock
                 case "password": new PasswordDialog("计算器", PasswordDialog.Mode.SetLock).Show(); break;
                 case "manage": new ManageDialog("计算器", @"C:\Windows\System32\calc.exe").Show(); break;
                 case "msg": var m = new MsgDialog(); m.TitleText.Text = "TideLock"; m.BodyText.Text = "主密码已修改，锁定数据库已重新封印。各应用密码不受影响。"; m.Show(); break;
+                case "ask": _ = MsgDialog.AskAsync("有 2 个应用正处于解锁运行中。\n现在退出的话，它们退出后将不会自动重新上锁（下次打开 TideLock 时会自动恢复保护）。\n\n确定要退出吗？", "退出 TideLock", null, "仍要退出"); break;
                 case "busy": BusyWindow.Show("正在封印 计算器 …\n潮汐密钥派生（PBKDF2 600,000 轮）+ 双重 AES-256-GCM", null); break;
                 case "guard":
                     var tmp = Path.Combine(Path.GetTempPath(), "计算器.exe");
@@ -314,7 +316,7 @@ namespace TideLock
             }
             catch { }
         }
-        public const string Version = "3.1.1";
+        public const string Version = "3.2.0";
 
         void InstallGlobalErrorHandlers()
         {
@@ -346,8 +348,15 @@ namespace TideLock
             else RunMasterFlow();
         }
 
-        public void ShutdownApp()
+        public async void ShutdownApp()
         {
+            if (RunningGuards > 0)
+            {
+                bool? ok = await MsgDialog.AskAsync(
+                    $"有 {RunningGuards} 个应用正处于解锁运行中。\n现在退出的话，它们退出后将不会自动重新上锁（下次打开 TideLock 时会自动恢复保护）。\n\n确定要退出吗？",
+                    "退出 TideLock", App.ActiveWindow, "仍要退出");
+                if (ok != true) return;
+            }
             Native.RemoveTrayAndHost();
             Lifetime?.Shutdown();
         }

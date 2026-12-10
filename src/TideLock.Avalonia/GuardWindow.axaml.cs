@@ -23,6 +23,7 @@ namespace TideLock
         readonly StringBuilder _pw = new StringBuilder();
         readonly Border[] _dots = new Border[8];
         bool _busy = false;
+        int _fails = 0;                 // 连续失败次数 → 递增等待，拖慢暴力尝试
         public bool Invalid;
 
         public GuardWindow(string exePath)
@@ -149,6 +150,13 @@ namespace TideLock
             if (_busy) return;
             if (_pw.Length < 4) { SetStatus("密码至少 4 位", error: true); return; }
             _busy = true;
+            if (_fails >= 5)
+            {
+                int wait = _fails >= 15 ? 15000 : _fails >= 10 ? 6000 : 2500;
+                SetStatus("尝试次数过多，请稍候…");
+                Task.Delay(wait).ContinueWith(_ => Dispatcher.UIThread.Post(() => { _busy = false; TryUnlock(); }));
+                return;
+            }
             SetStatus("潮汐密钥派生中…");
 
             string password = _pw.ToString();
@@ -157,12 +165,14 @@ namespace TideLock
             {
                 try
                 {
+                    App.RunningGuards++;
                     // 统一走 LockEngine（含启动失败回滚：还原看门，不留未保护状态）
                     LockEngine.GuardUnlockAndRun(path, password, s2 => Dispatcher.UIThread.Post(() => SetStatus(s2)));
                     Dispatcher.UIThread.Post(Close);
                 }
                 catch (CryptographicException) { Fail("PASSWORD_WRONG"); }
                 catch (Exception ex) { Fail("解锁失败：" + ex.Message); }
+                finally { App.RunningGuards--; }
             });
         }
 
@@ -171,7 +181,8 @@ namespace TideLock
             _busy = false;
             if (msg == "PASSWORD_WRONG")
             {
-                SetStatus("密码不正确", error: true);
+                _fails++;
+                SetStatus(_fails >= 5 ? $"密码不正确（已失败 {_fails} 次，再次尝试需等待）" : "密码不正确", error: true);
                 _pw.Clear();
                 RefreshDots();
             }

@@ -171,6 +171,10 @@ namespace TideLock
             File.WriteAllBytes(exePath, info.PlainBytes);
 
             status?.Invoke("已解锁，正在启动…");
+            App.RunningGuards++;
+            try
+            {
+
 
             var psi = new ProcessStartInfo
             {
@@ -198,10 +202,12 @@ namespace TideLock
             var iv1 = RandomNumberGenerator.GetBytes(12);
             var iv2 = RandomNumberGenerator.GetBytes(12);
             var vault2 = TideVault.BuildVault(keys, again, Path.GetFileName(exePath), iv1, iv2);
-            File.WriteAllBytes(vaultPath, vault2);
+            LockStore.WriteAtomic(vaultPath, vault2);      // 原子写入：重新封印中断不会损坏封印
 
             TryRestoreStub(exePath, pending);
             return true;
+            }
+            finally { App.RunningGuards--; }
         }
 
         static void TryRestoreStub(string exePath, string pending)

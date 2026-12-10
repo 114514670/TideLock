@@ -38,6 +38,7 @@ namespace TideLock
             if (result != null) { MsgDialog.Show(result, owner: this); return; }
 
             App.MasterPassword = p1;
+            _main.MasterPassword = p1;      // 主窗口同步，否则后续保存会用旧密码重新封印
             MsgDialog.Show("主密码已修改。", owner: this);
             Close(true);
         }

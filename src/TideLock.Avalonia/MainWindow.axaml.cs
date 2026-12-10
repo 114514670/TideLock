@@ -8,7 +8,7 @@ namespace TideLock
 {
     public partial class MainWindow : Window
     {
-        internal readonly string MasterPassword;
+        internal string MasterPassword;
         internal LockDb Db;
         internal AppsPage _appsPage;
         static bool _hideTipShown = false;

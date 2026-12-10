@@ -158,6 +158,9 @@ namespace TideLock
         // ================= 上锁 =================
         async void LockFlow(AppItem item)
         {
+            var selfDir = Path.GetDirectoryName(Environment.ProcessPath) ?? "";
+            if (selfDir.Length > 0 && item.ExePath.StartsWith(selfDir, StringComparison.OrdinalIgnoreCase))
+            { MsgDialog.Show("不能锁定 TideLock 自身的文件（会导致解锁窗无法启动）。", error: true); return; }
             if (!LockEngine.IsPEFile(item.ExePath)) { MsgDialog.Show("不是有效的 EXE 文件。", error: true); return; }
             var dlg = new PasswordDialog(item.Name, PasswordDialog.Mode.SetLock);
             if (await dlg.ShowDialog<bool?>(Owner) != true) return;
