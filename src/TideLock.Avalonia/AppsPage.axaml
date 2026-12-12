@@ -8,7 +8,7 @@
                 <TextBlock Text="应用保护" Classes="h1"/>
                 <TextBlock x:Name="CountText" Classes="muted" Margin="0,6,0,0"/>
             </StackPanel>
-            <Button Grid.Column="1" Classes="md3 tonal" Content="添加 EXE" Click="OnBrowse" Margin="0,0,10,0"/>
+            <Button Grid.Column="1" Classes="md3 tonal" Content="添加文件" Click="OnBrowse" Margin="0,0,10,0"/>
             <Button Grid.Column="2" Classes="md3 text" Content="重新扫描" Click="OnRescan"/>
         </Grid>
 

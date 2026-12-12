@@ -50,14 +50,21 @@ namespace TideLock
             var owner = TopLevel.GetTopLevel(this) as Window;
             var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "选择要上锁的 EXE",
-                AllowMultiple = false,
-                FileTypeFilter = new[] { new FilePickerFileType("程序") { Patterns = new[] { "*.exe" } } }
+                Title = "选择要上锁的文件",
+                AllowMultiple = true,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("程序") { Patterns = new[] { "*.exe" } },
+                    new FilePickerFileType("所有文件") { Patterns = new[] { "*" } }
+                }
             });
             if (files == null || files.Count == 0) return;
-            var path = files[0].TryGetLocalPath() ?? files[0].Path.ToString();
-            if (!_all.Any(a => a.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)))
-                _all.Add(new AppItem { ExePath = path, Name = Path.GetFileNameWithoutExtension(path), SourceDir = "" });
+            foreach (var f in files)
+            {
+                var path = f.TryGetLocalPath() ?? f.Path.ToString();
+                if (!_all.Any(a => a.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)))
+                    _all.Add(new AppItem { ExePath = path, Name = Path.GetFileNameWithoutExtension(path), SourceDir = "" });
+            }
             Rebuild();
         }
 
@@ -106,19 +113,38 @@ namespace TideLock
         {
             // 占位图标（应用图标在后台线程提取，不卡 UI）
             var iconHost = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = _cSecondary, VerticalAlignment = VerticalAlignment.Center };
-            var icon = new Image { Width = 40, Height = 40, VerticalAlignment = VerticalAlignment.Center };
-            iconHost.Child = icon;
-            var captured = item;
-            if (captured.Icon != null) { icon.Source = captured.Icon; iconHost.Background = null; }
+            Image icon = null;
+            if (LockEngine.IsExeKind(item.ExePath))
+            {
+                icon = new Image { Width = 40, Height = 40, VerticalAlignment = VerticalAlignment.Center };
+                iconHost.Child = icon;
+            }
             else
             {
-                _ = Task.Run(() =>
+                // 非 EXE：文档字形（Material Icons description）
+                var glyph = new Avalonia.Controls.Shapes.Path
                 {
-                    // 已上锁：原位是看门程序，用上锁时保存的原图标；否则从 EXE 提取
-                    var saved = locked ? _main.Db.Apps.FirstOrDefault(a => a.ExePath.Equals(captured.ExePath, StringComparison.OrdinalIgnoreCase))?.IconPath : null;
-                    var bmp = AppScanner.LoadIcon(saved) ?? AppScanner.GetIcon(captured.ExePath, 48);
-                    if (bmp != null) Dispatcher.UIThread.Post(() => { captured.Icon = bmp; icon.Source = bmp; iconHost.Background = null; });
-                });
+                    Fill = _cPrimary, Width = 22, Height = 22, Stretch = Avalonia.Media.Stretch.Uniform,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                    Data = Avalonia.Media.Geometry.Parse("M14,2H6C4.9,2,4.01,2.9,4.01,4L4,20c0,1.1,0.89,2,1.99,2H18c1.1,0,2-0.9,2-2V8L14,2z M16,18H8v-2h8V18z M16,14H8v-2h8V14z M13,9V3.5L18.5,9H13z")
+                };
+                iconHost.Child = glyph;
+            }
+            var captured = item;
+            if (icon != null)
+            {
+                if (captured.Icon != null) { icon.Source = captured.Icon; iconHost.Background = null; }
+                else
+                {
+                    _ = Task.Run(() =>
+                    {
+                        // 已上锁：原位是看门程序，用上锁时保存的原图标；否则从 EXE 提取
+                        var saved = locked ? _main.Db.Apps.FirstOrDefault(a => a.ExePath.Equals(captured.ExePath, StringComparison.OrdinalIgnoreCase))?.IconPath : null;
+                        var bmp = AppScanner.LoadIcon(saved) ?? AppScanner.GetIcon(captured.ExePath, 48);
+                        if (bmp != null) Dispatcher.UIThread.Post(() => { captured.Icon = bmp; icon.Source = bmp; iconHost.Background = null; });
+                    });
+                }
             }
 
             var name = new TextBlock { Text = item.Name, Classes = { "title" } };
@@ -172,8 +198,8 @@ namespace TideLock
             {
                 await Task.Run(() =>
                 {
-                    iconPath = AppScanner.SaveIcon(item.ExePath, item.Name);   // 上锁前保存原图标（之后原位是看门程序）
-                    LockEngine.LockApp(path, pw, hint);
+                    iconPath = LockEngine.IsExeKind(path) ? AppScanner.SaveIcon(item.ExePath, item.Name) : null;   // 上锁前保存原图标（仅 EXE）
+                    LockEngine.LockApp(path, pw, hint, (done, total) => Dispatcher.UIThread.Post(() => busy.UpdateProgress(done, total)));
                 });
             }
             catch (Exception ex)
@@ -257,11 +283,13 @@ namespace TideLock
                 {
                     try
                     {
-                        LockEngine.GuardUnlockAndRun(path, pw, s => Dispatcher.UIThread.Post(() =>
-                        {
-                            if (s.Contains("正在启动")) { busy.Close(); }   // 应用已启动，不必一直占着"请稍候"
-                            else busy.UpdateStatus(s);
-                        }));
+                        LockEngine.GuardUnlockAndRun(path, pw,
+                            s => Dispatcher.UIThread.Post(() =>
+                            {
+                                if (s.Contains("正在打开") || s.Contains("正在启动")) { busy.Close(); }   // 已打开，不必一直占着"请稍候"
+                                else busy.UpdateStatus(s);
+                            }),
+                            (done, total) => Dispatcher.UIThread.Post(() => busy.UpdateProgress(done, total)));
                         Dispatcher.UIThread.Post(() => { busy.Close(); Rebuild(); });
                     }
                     catch (System.Security.Cryptography.CryptographicException)

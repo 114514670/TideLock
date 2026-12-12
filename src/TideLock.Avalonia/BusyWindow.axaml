@@ -9,7 +9,8 @@
             BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
             Padding="28,24">
         <StackPanel Spacing="14" HorizontalAlignment="Center">
-            <ProgressBar IsIndeterminate="True" Width="160" Height="4" CornerRadius="2"/>
+            <ProgressBar x:Name="Prog" IsIndeterminate="True" Width="160" Height="4" CornerRadius="2"
+                         Minimum="0" Maximum="100"/>
             <TextBlock x:Name="Main" Text="处理中…" Classes="body" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="300"/>
             <TextBlock Text="潮汐密钥派生 600,000 轮 · 双重 AES-256-GCM" Classes="label" TextAlignment="Center"/>
         </StackPanel>

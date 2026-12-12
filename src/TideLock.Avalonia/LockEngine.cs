@@ -1,14 +1,15 @@
 // ============================================================
-//  LockEngine —— 上锁 / 解锁运行 / 补锁核心流程
-//  上锁: 原EXE → 潮汐封印 .tidevault + 通用看门stub落位
-//  解锁: 密码验证 → 还原 → 运行 → 退出后自动重新封印
+//  LockEngine —— 上锁 / 解锁使用 / 补锁核心流程（任意文件）
+//  EXE:   原EXE → 潮汐封印 .tidevault + 看门 stub 落位（双击弹解锁窗）
+//  其它文件: 原文件 → .tidevault（原文件移除；解锁=还原+关联程序打开，
+//            关联程序退出后自动重新封印）
+//  封印格式: v4.0 起写入 TLF2（流式、任意大小）；读取兼容 TLF1
 // ============================================================
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace TideLock
 {
@@ -35,49 +36,76 @@ namespace TideLock
             catch { return false; }
         }
 
-        // ---- 上锁 ----
         public const string HintExt = ".tidehint";
+        public const string PendingExt = ".tidepending";     // EXE: 看门临时位；文件: 解锁中标记
 
-        public static void LockApp(string exePath, string password, string hint = null)
+        public static bool IsExeKind(string path) => IsPEFile(path) || path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".com", StringComparison.OrdinalIgnoreCase);
+
+        // ================= 上锁（任意文件） =================
+        public static void LockApp(string path, string password, string hint = null, Action<long, long> progress = null)
         {
-            if (!IsPEFile(exePath)) throw new InvalidOperationException("不是有效的 EXE 文件");
+            if (!File.Exists(path)) throw new InvalidOperationException("文件不存在");
+            if (IsLocked(path)) throw new InvalidOperationException("该文件已处于锁定状态");
 
-            byte[] plain;
-            try { plain = File.ReadAllBytes(exePath); }
-            catch (Exception e) { throw new InvalidOperationException("无法读取目标文件：" + e.Message); }
-
-            if (plain.Length > TideVault.MaxSealBytes)
-                throw new InvalidOperationException($"文件过大（{plain.Length / 1048576.0:F0}MB，上限 512MB）");
-
+            bool isExe = IsExeKind(path);
             var keys = TideCore.LockKeys(password);
-            var iv1 = RandomNumberGenerator.GetBytes(12);
-            var iv2 = RandomNumberGenerator.GetBytes(12);
-            var vaultBytes = TideVault.BuildVault(keys, plain, Path.GetFileName(exePath), iv1, iv2);
+            var vaultPath = path + TideVault.VaultExt;
 
-            var vaultPath = exePath + TideVault.VaultExt;
-
-            // 1. 先写封印（新文件，不动原 exe）
-            File.WriteAllBytes(vaultPath, vaultBytes);
-
-            // 2. 回读校验长度，确保封印完整后才覆盖原 exe
-            if (File.ReadAllBytes(vaultPath).Length != vaultBytes.Length)
+            // 1. 流式写入封印临时文件（不动原文件）
+            var tmp = vaultPath + ".sealing.tmp";
+            try
             {
-                try { File.Delete(vaultPath); } catch { }
-                throw new InvalidOperationException("封印写入校验失败，已中止（原文件未受影响）");
+                TideVault.SealFile(keys, path, tmp, progress);
+
+                // 2. 回读校验（元信息 + 密码可解）确保封印完整，才动原文件
+                var meta = TideVault.ReadMeta(tmp);
+                var srcLen = new FileInfo(path).Length;
+                if (meta.OrigLen != srcLen) throw new InvalidOperationException("封印校验失败（长度不符）");
+                if (!TideVault.TryVerifyFile(keys, tmp)) throw new InvalidOperationException("封印校验失败（无法解密）");
+
+                // 3. 原子替换为正式封印
+                if (File.Exists(vaultPath)) File.Delete(vaultPath);
+                File.Move(tmp, vaultPath);
+                tmp = null;
+            }
+            finally
+            {
+                try { if (tmp != null && File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
 
-            // 3. stub 落位（复制模板覆盖原 exe）
-            var stub = StubTemplatePath;
-            if (!File.Exists(stub)) throw new InvalidOperationException("看门程序缺失：" + stub);
-            File.Copy(stub, exePath, true);
+            try
+            {
+                if (isExe)
+                {
+                    // 4a. 看门 stub 落位（覆盖原 exe 位置；文件被占用会失败）
+                    var stub = StubTemplatePath;
+                    if (!File.Exists(stub)) throw new InvalidOperationException("看门程序缺失：" + stub);
+                    File.Copy(stub, path, true);
+                }
+                else
+                {
+                    // 4b. 普通文件：封印完成后移除原文件（内容已在封印里）
+                    File.Delete(path);
+                }
+            }
+            catch (Exception e)
+            {
+                // 尾部失败 → 回滚封印，原文件保持原样
+                TryDeleteVaultQuiet(vaultPath);
+                throw new InvalidOperationException("原文件替换失败（可能正被占用）：" + e.Message + " 已回滚，原文件未受影响。");
+            }
 
-            // 4. 密码提示（明文 sidecar，设置时已告知"明文可见"）
-            WriteHint(exePath, hint);
+            WriteHint(path, hint);
         }
 
-        public static void WriteHint(string exePath, string hint)
+        static void TryDeleteVaultQuiet(string vaultPath)
         {
-            var hp = exePath + HintExt;
+            try { File.Delete(vaultPath); } catch { }
+        }
+
+        public static void WriteHint(string path, string hint)
+        {
+            var hp = path + HintExt;
             try
             {
                 if (string.IsNullOrWhiteSpace(hint)) { if (File.Exists(hp)) File.Delete(hp); }
@@ -86,149 +114,198 @@ namespace TideLock
             catch { /* 提示写失败不影响上锁 */ }
         }
 
-        /// <summary>更换应用密码：旧密码解封 → 新密码重新封印（原子写入，失败不影响原封印）</summary>
-        public static void ChangePassword(string exePath, string oldPassword, string newPassword, string newHint, bool keepOldHint)
+        /// <summary>读取密码提示（无则 null）</summary>
+        public static string ReadHint(string path)
         {
-            var vaultPath = exePath + TideVault.VaultExt;
-            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
-            var info = OpenVault(vaultPath, oldPassword);
-            var iv1 = RandomNumberGenerator.GetBytes(12);
-            var iv2 = RandomNumberGenerator.GetBytes(12);
-            var newVault = TideVault.BuildVault(TideCore.LockKeys(newPassword), info.PlainBytes, Path.GetFileName(exePath), iv1, iv2);
-            LockStore.WriteAtomic(vaultPath, newVault);
-            if (!keepOldHint) WriteHint(exePath, newHint);
+            var hp = path + HintExt;
+            try { return File.Exists(hp) ? File.ReadAllText(hp).Trim() : null; }
+            catch { return null; }
         }
 
-        static TideVault.VaultInfo OpenVault(string vaultPath, string password)
-            => TideVault.OpenVault(TideCore.LockKeys(password), File.ReadAllBytes(vaultPath));
+        // ================= 解锁使用（EXE 或普通文件） =================
+        // EXE: 还原 → 运行 → 退出后重新封印（看门模式）
+        // 文件: 还原 → 关联程序打开 → 等待其退出 → 重新封印
+        public static void GuardUnlockAndRun(string path, string password, Action<string> status, Action<long, long> progress = null)
+        {
+            var vaultPath = path + TideVault.VaultExt;
+            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
+            var keys = TideCore.LockKeys(password);
 
-        /// <summary>
-        /// 修复残留：TideLock 在应用运行期间被杀 → 原位是真 EXE、看门在 .tidepending。
-        /// 保护优先：把看门放回原位（封印里仍是上锁时的原始内容）。
-        /// </summary>
-        public static int RepairPending(IEnumerable<string> exePaths)
+            bool isExe = IsExeKind(path);
+            var pending = path + PendingExt;
+
+            status?.Invoke("正在解锁…");
+            try
+            {
+                if (isExe)
+                {
+                    // EXE 流程：看门占着 path → 先挪走（密码错时回滚放回）
+                    if (File.Exists(path)) { try { File.Delete(pending); } catch { } File.Move(path, pending); }
+                    else if (File.Exists(pending)) File.Delete(pending);
+                    RestoreTo(keys, vaultPath, path, progress);
+                }
+                else
+                {
+                    // 文件流程：还原到原位（原文件本不存在），pending 记录"解锁中"
+                    if (File.Exists(path)) throw new InvalidOperationException("原文件已存在（请先在 TideLock 中检查该锁定项）");
+                    File.WriteAllText(pending, "");
+                    RestoreTo(keys, vaultPath, path, progress);
+                }
+            }
+            catch
+            {
+                // 回滚：看门放回原位 / 清除 pending 标记，保持锁定态不变
+                if (isExe) TryRestoreStub(path, pending);
+                else { try { File.Delete(pending); } catch { } }
+                throw;
+            }
+
+            status?.Invoke("已解锁，正在打开…");
+            App.RunningGuards++;
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = path,
+                    WorkingDirectory = Path.GetDirectoryName(path) ?? "",
+                    UseShellExecute = true
+                };
+                using var proc = Process.Start(psi);
+                if (proc == null)
+                {
+                    // 关联程序不回进程句柄（少数关联）：无法自动重封，保持解锁状态并提示
+                    if (!isExe) { try { File.Delete(pending); } catch { } }
+                    throw new InvalidOperationException("已用关联程序打开，但无法监视其退出；用完后请手动重新上锁该文件。");
+                }
+
+                proc.WaitForExit();
+                status?.Invoke("查看完毕，正在重新封印…");
+                Reseed(keys, path, vaultPath, progress);
+                if (!isExe) { File.Delete(path); try { File.Delete(pending); } catch { } }   // 普通文件：重新封印后移除原位文件并清标记
+            }
+            finally
+            {
+                try { if (isExe && File.Exists(pending)) { var stub = StubTemplatePath; if (File.Exists(stub)) File.Copy(stub, path, true); File.Delete(pending); } } catch { }
+                App.RunningGuards--;
+            }
+        }
+
+        static void TryRestoreStub(string path, string pending)
+        {
+            var stub = StubTemplatePath;
+            if (File.Exists(stub)) File.Copy(stub, path, true);
+            try { File.Delete(pending); } catch { }
+        }
+
+        // 流式还原（密码错/损坏抛 CryptographicException）
+        static void RestoreTo(TideKeys keys, string vaultPath, string targetPath, Action<long, long> progress)
+        {
+            var tmp = targetPath + ".tideunlock.tmp";
+            TideVault.OpenFile(keys, vaultPath, tmp, progress);
+            if (File.Exists(targetPath)) File.Delete(targetPath);
+            File.Move(tmp, targetPath);
+        }
+
+        // 流式重新封印（原位内容 → 覆盖 vault）
+        static void Reseed(TideKeys keys, string path, string vaultPath, Action<long, long> progress)
+        {
+            var tmp = vaultPath + ".sealing.tmp";
+            TideVault.SealFile(keys, path, tmp, progress);
+            if (File.Exists(vaultPath)) File.Delete(vaultPath);
+            File.Move(tmp, vaultPath);
+        }
+
+        // ================= 移除锁定（彻底解锁） =================
+        public static void RemoveLock(string path, string password)
+        {
+            var vaultPath = path + TideVault.VaultExt;
+            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
+
+            var keys = TideCore.LockKeys(password);
+            // 先验证密码（解封前）
+            if (!TideVault.TryVerifyFile(keys, vaultPath)) throw new CryptographicException("密码不正确或封印损坏");
+
+            RestoreTo(keys, vaultPath, path, null);
+            File.Delete(vaultPath);
+            try { File.Delete(path + PendingExt); } catch { }
+            try { File.Delete(path + HintExt); } catch { }
+        }
+
+        // ================= 更改密码（流式，兼容旧格式并升级为 TLF2） =================
+        public static void ChangePassword(string path, string oldPassword, string newPassword, string newHint, bool keepOldHint)
+        {
+            var vaultPath = path + TideVault.VaultExt;
+            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
+            var keysOld = TideCore.LockKeys(oldPassword);
+            if (!TideVault.TryVerifyFile(keysOld, vaultPath)) throw new CryptographicException("旧密码不正确");
+
+            var keysNew = TideCore.LockKeys(newPassword);
+            var tmpUnlock = path + ".tideunlock.tmp";
+            var tmpVault = vaultPath + ".sealing.tmp";
+            try
+            {
+                TideVault.OpenFile(keysOld, vaultPath, tmpUnlock, null);
+                TideVault.SealFile(keysNew, tmpUnlock, tmpVault, null);
+                if (File.Exists(vaultPath)) File.Delete(vaultPath);
+                File.Move(tmpVault, vaultPath);
+            }
+            finally
+            {
+                try { if (File.Exists(tmpUnlock)) File.Delete(tmpUnlock); } catch { }
+                try { if (File.Exists(tmpVault)) File.Delete(tmpVault); } catch { }
+            }
+            if (!keepOldHint) WriteHint(path, newHint);
+        }
+
+        // ================= 残留修复 =================
+        /// <summary>EXE 看门残留：把看门放回原位；普通文件残留：原文件已在但封印还在 → 提示处理不了（无密码）</summary>
+        public static int RepairPending(IEnumerable<string> paths)
         {
             int n = 0;
-            foreach (var exePath in exePaths)
+            foreach (var path in paths)
             {
                 try
                 {
-                    var pending = exePath + ".tidepending";
-                    if (!File.Exists(pending) || !File.Exists(exePath) || !File.Exists(exePath + TideVault.VaultExt)) continue;
-                    File.Copy(pending, exePath, true);     // 看门覆盖回原位
-                    File.Delete(pending);
-                    n++;
+                    var pending = path + PendingExt;
+                    if (!File.Exists(pending) || !File.Exists(path + TideVault.VaultExt)) continue;
+                    if (File.Exists(path) && IsExeKind(path))
+                    {
+                        File.Copy(pending, path, true);
+                        File.Delete(pending);
+                        n++;
+                    }
+                    // 普通文件的 pending（关联程序无法监视的场景）：留给用户手动处理
                 }
                 catch { }
             }
             return n;
         }
 
-        /// <summary>读取密码提示（无则 null）</summary>
-        public static string ReadHint(string exePath)
-        {
-            var hp = exePath + HintExt;
-            try { return File.Exists(hp) ? File.ReadAllText(hp).Trim() : null; }
-            catch { return null; }
-        }
-
-        // ---- 移除锁定（解锁但不再运行）----
-        public static void RemoveLock(string exePath, string password)
-        {
-            var vaultPath = exePath + TideVault.VaultExt;
-            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
-
-            byte[] vaultBytes = File.ReadAllBytes(vaultPath);
-            var keys = TideCore.LockKeys(password);
-            var info = TideVault.OpenVault(keys, vaultBytes);   // 密码错会抛异常
-
-            // 先还原到临时名 → 校验 MZ → 覆盖 stub（此时 stub 没在运行，可直接写）
-            var tmp = exePath + ".tideunlock.tmp";
-            File.WriteAllBytes(tmp, info.PlainBytes);
-            if (!IsPEFile(tmp)) { File.Delete(tmp); throw new InvalidOperationException("封印内容不是有效 EXE"); }
-
-            File.Delete(vaultPath);
-            File.Move(tmp, exePath, true);   // 覆盖 stub
-            try { File.Delete(exePath + ".tidepending"); } catch { }
-            try { File.Delete(exePath + HintExt); } catch { }
-        }
-
-        // ---- guard 模式：解锁并运行，退出后自动重新封印 ----
-        // 返回 true=完成重锁；false=用户取消
-        public static bool GuardUnlockAndRun(string exePath, string password, Action<string> status)
-        {
-            var vaultPath = exePath + TideVault.VaultExt;
-            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
-
-            byte[] vaultBytes = File.ReadAllBytes(vaultPath);
-            var keys = TideCore.LockKeys(password);
-            var info = TideVault.OpenVault(keys, vaultBytes);   // 密码错抛 CryptographicException
-
-            // 还原（stub 正在运行占用 exePath：先改名，运行中的 EXE 可重命名）
-            var pending = exePath + ".tidepending";
-            try { File.Delete(pending); } catch { }
-            File.Move(exePath, pending);
-            File.WriteAllBytes(exePath, info.PlainBytes);
-
-            status?.Invoke("已解锁，正在启动…");
-            App.RunningGuards++;
-            try
-            {
-
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = exePath,
-                WorkingDirectory = Path.GetDirectoryName(exePath) ?? "",
-                UseShellExecute = true
-            };
-            using var proc = Process.Start(psi);
-            if (proc == null) throw new InvalidOperationException("目标启动失败");
-
-            proc.WaitForExit();
-
-            status?.Invoke("目标已退出，正在重新封印…");
-
-            // 重新封印（无论退出码）
-            byte[] again;
-            try { again = File.ReadAllBytes(exePath); }
-            catch
-            {
-                // 目标被用户移走/改名：保留封印与 stub，提示
-                TryRestoreStub(exePath, pending);
-                throw new InvalidOperationException("目标文件在运行后被改动/移动，已还原看门程序。请检查该应用。");
-            }
-
-            var iv1 = RandomNumberGenerator.GetBytes(12);
-            var iv2 = RandomNumberGenerator.GetBytes(12);
-            var vault2 = TideVault.BuildVault(keys, again, Path.GetFileName(exePath), iv1, iv2);
-            LockStore.WriteAtomic(vaultPath, vault2);      // 原子写入：重新封印中断不会损坏封印
-
-            TryRestoreStub(exePath, pending);
-            return true;
-            }
-            finally { App.RunningGuards--; }
-        }
-
-        static void TryRestoreStub(string exePath, string pending)
-        {
-            var stub = StubTemplatePath;
-            if (File.Exists(stub)) File.Copy(stub, exePath, true);
-            try { File.Delete(pending); } catch { }
-        }
-
-        // ---- 状态检测 ----
+        // ================= 状态检测 =================
         public enum GuardState { Locked, Unprotected, Missing }
 
-        public static GuardState GetState(string exePath)
+        public static bool IsLocked(string path) => File.Exists(path + TideVault.VaultExt);
+
+        public static GuardState GetState(string path)
         {
-            var vaultPath = exePath + TideVault.VaultExt;
+            var vaultPath = path + TideVault.VaultExt;
             bool vault = File.Exists(vaultPath);
-            bool exe = File.Exists(exePath);
-            if (vault && exe) return GuardState.Locked;
-            if (vault && !exe) return GuardState.Unprotected;   // 中断残留：有封印无看门
-            if (!vault && !exe) return GuardState.Missing;
-            return GuardState.Missing;   // 有 exe 无 vault：不属于锁定域
+            bool present = File.Exists(path);
+            bool isExe = IsExeKind(path);
+
+            if (vault && isExe)
+            {
+                if (present) return GuardState.Locked;          // 看门在位
+                if (File.Exists(path + PendingExt)) return GuardState.Unprotected;   // 解锁运行中
+                return GuardState.Unprotected;                    // 中断残留：有封印无看门
+            }
+            if (vault && !isExe)
+            {
+                if (!present) return GuardState.Locked;           // 文件封在封印里
+                if (File.Exists(path + PendingExt)) return GuardState.Unprotected;   // 解锁查看中
+                return GuardState.Unprotected;                    // 异常：文件与封印并存
+            }
+            return GuardState.Missing;
         }
     }
 }

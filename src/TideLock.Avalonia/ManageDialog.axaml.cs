@@ -14,12 +14,20 @@ namespace TideLock
         public string Password;
         readonly string _vault;
 
+        public bool IsFile;      // 非 EXE 文件（文案不同）
+
         public ManageDialog(string name, string path)
         {
             InitializeComponent();
             AppName.Text = name;
             _vault = path + TideVault.VaultExt;
             PathText.Text = path;
+            IsFile = !LockEngine.IsExeKind(path);
+            if (IsFile)
+            {
+                RunBtn.Content = "解锁查看";
+                PathText.Text = path;
+            }
         }
 
         async Task<bool> CheckPwAsync()
@@ -27,7 +35,7 @@ namespace TideLock
             var pw = Pw.Text ?? "";
             if (pw.Length == 0) { Pw.Focus(); return false; }
             IsEnabled = false;
-            var ok = await Task.Run(() => TideVault.TryVerify(TideCore.LockKeys(pw), File.ReadAllBytes(_vault)));
+            var ok = await Task.Run(() => TideVault.TryVerifyFile(TideCore.LockKeys(pw), _vault));
             IsEnabled = true;
             if (!ok)
             {
@@ -53,7 +61,7 @@ namespace TideLock
             if (!await CheckPwAsync()) return;
             var confirm = new MsgDialog();
             confirm.TitleText.Text = "移除保护";
-            confirm.BodyText.Text = "确定要完全移除对该应用的保护吗？\n该 EXE 将恢复为原始文件，不再需要密码。";
+            confirm.BodyText.Text = $"确定要完全移除对「{AppName.Text}」的保护吗？\n该文件将恢复为原始内容，不再需要密码。";
             confirm.CancelBtn.IsVisible = true;
             if (await confirm.ShowDialog<bool?>(this) == true) { Action = Act.Remove; Close(true); }
         }

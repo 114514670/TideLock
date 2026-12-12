@@ -125,6 +125,82 @@ namespace TideLock
                 Check("残留修复：看门放回原位、pending 清除", repaired == 1 && File.ReadAllBytes(exe).AsSpan().SequenceEqual(stubBytes) && !File.Exists(exe + ".tidepending"));
                 LockEngine.RemoveLock(exe, "1234");
 
+                // ---- TLF2 流式：分块边界全覆盖（0/1/块-1/块/块+1/2块+5）----
+                var keys = TideCore.LockKeys("streamPw");
+                var srcF = Path.Combine(tmp, "streamsrc.bin");
+                var vF = srcF + TideVault.VaultExt;
+                var outF = Path.Combine(tmp, "streamout.bin");
+                int C = TideStream.ChunkSize;
+                long[] sizes = { 0, 1, C - 1, C, C + 1, 2L * C + 5 };
+                bool allRound = true;
+                foreach (var sz in sizes)
+                {
+                    var buf = new byte[sz]; new Random((int)sz + 7).NextBytes(buf);
+                    File.WriteAllBytes(srcF, buf);
+                    if (File.Exists(vF)) File.Delete(vF);
+                    TideVault.SealFile(keys, srcF, vF, null);
+                    if (File.Exists(outF)) File.Delete(outF);
+                    TideVault.OpenFile(keys, vF, outF, null);
+                    if (!File.ReadAllBytes(outF).AsSpan().SequenceEqual(buf)) { allRound = false; log.AppendLine("  size=" + sz + " 不一致"); }
+                }
+                Check("TLF2 流式 封印→解封 六个边界尺寸字节级一致", allRound);
+                var meta = TideVault.ReadMeta(vF);
+                Check("TLF2 元信息（长度/文件名/格式标记）", meta.IsV2 && meta.OrigLen == sizes[5] && meta.Name == "streamsrc.bin");
+                Check("TLF2 密码验证：正确=true / 错误=false",
+                    TideVault.TryVerifyFile(keys, vF) && !TideVault.TryVerifyFile(TideCore.LockKeys("wrong"), vF));
+
+                // ---- 篡改检测：密文翻转 / 截断 ----
+                var vb = File.ReadAllBytes(vF);
+                vb[vb.Length - 8] ^= 0xFF;     // 末块密文翻转
+                File.WriteAllBytes(vF, vb);
+                bool tamperRejected = false;
+                try { if (File.Exists(outF)) File.Delete(outF); TideVault.OpenFile(keys, vF, outF, null); }
+                catch (CryptographicException) { tamperRejected = true; }
+                catch (InvalidOperationException) { tamperRejected = true; }
+                Check("TLF2 篡改（密文翻转）被拒", tamperRejected);
+                using (var fsT = File.OpenWrite(vF)) fsT.SetLength(vb.Length / 2);   // 截断
+                bool truncRejected = false;
+                try { TideVault.OpenFile(keys, vF, outF, null); }
+                catch (Exception) { truncRejected = true; }
+                Check("TLF2 截断被拒", truncRejected);
+                File.Delete(vF);
+
+                // ---- 旧格式 TLF1 兼容读取（v1~v3 的封印仍可解锁）----
+                var legacy = new byte[77_777]; new Random(9).NextBytes(legacy);
+                var iv1 = RandomNumberGenerator.GetBytes(12); var iv2 = RandomNumberGenerator.GetBytes(12);
+                var legacyVault = TideVault.BuildVault(TideCore.LockKeys("legacyPw"), legacy, "旧文档.tst", iv1, iv2);
+                var lf = Path.Combine(tmp, "legacy.tst");          // 原文件路径（文件本体不需要存在）
+                var lv = lf + TideVault.VaultExt;                   // legacy.tst.tidevault
+                File.WriteAllBytes(lv, legacyVault);
+                var lo = Path.Combine(tmp, "legacy_out.tst");
+                TideVault.OpenFile(TideCore.LockKeys("legacyPw"), lv, lo, null);
+                Check("TLF1 旧格式可解封（字节级一致）", File.ReadAllBytes(lo).AsSpan().SequenceEqual(legacy));
+                Check("TLF1 旧格式密码验证", TideVault.TryVerifyFile(TideCore.LockKeys("legacyPw"), lv) && !TideVault.TryVerifyFile(TideCore.LockKeys("nope"), lv));
+                var lmeta = TideVault.ReadMeta(lv);
+                Check("TLF1 元信息", !lmeta.IsV2 && lmeta.OrigLen == legacy.Length && lmeta.Name == "旧文档.tst");
+                // 旧格式改密后自动升级为 TLF2
+                LockEngine.ChangePassword(lf, "legacyPw", "newLegacy", null, true);
+                Check("旧格式改密后升级为 TLF2", TideVault.ReadMeta(lv).IsV2 && TideVault.TryVerifyFile(TideCore.LockKeys("newLegacy"), lv));
+                File.Delete(lv); File.Delete(lo);
+
+                // ---- 任意文件（非 EXE）上锁/解锁/改密 ----
+                var doc = Path.Combine(tmp, "机密文档.docx");
+                var docData = new byte[300_000]; new Random(5).NextBytes(docData);   // 非 MZ
+                File.WriteAllBytes(doc, docData);
+                LockEngine.LockApp(doc, "dpw", "文档提示");
+                Check("非EXE上锁：原文件移除 + 封印生成", !File.Exists(doc) && File.Exists(doc + TideVault.VaultExt) && LockEngine.GetState(doc) == LockEngine.GuardState.Locked);
+                Check("非EXE 密码提示可读", LockEngine.ReadHint(doc) == "文档提示");
+                bool docWrong = false;
+                try { LockEngine.RemoveLock(doc, "bad"); } catch (Exception) { docWrong = true; }
+                Check("非EXE 错误密码被拒", docWrong);
+                LockEngine.RemoveLock(doc, "dpw");
+                Check("非EXE 移除保护：字节级还原", File.ReadAllBytes(doc).AsSpan().SequenceEqual(docData) && !File.Exists(doc + TideVault.VaultExt));
+                LockEngine.LockApp(doc, "dpw2", null);
+                LockEngine.ChangePassword(doc, "dpw2", "dpw3", "改后提示", false);
+                Check("非EXE 改密码（TLF2）+ 提示更新", LockEngine.ReadHint(doc) == "改后提示");
+                LockEngine.RemoveLock(doc, "dpw3");
+                Check("非EXE 新密码解锁还原", File.ReadAllBytes(doc).AsSpan().SequenceEqual(docData));
+
                 // ---- 原子写入 ----
                 var af = Path.Combine(tmp, "atomic.bin");
                 LockStore.WriteAtomic(af, new byte[] { 1, 2, 3 });
@@ -316,7 +392,7 @@ namespace TideLock
             }
             catch { }
         }
-        public const string Version = "3.2.0";
+        public const string Version = "4.0.0";
 
         void InstallGlobalErrorHandlers()
         {

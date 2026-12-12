@@ -1,3 +1,4 @@
+using System;
 using Avalonia.Controls;
 
 namespace TideLock
@@ -20,5 +21,22 @@ namespace TideLock
         }
 
         public void UpdateStatus(string s) => Main.Text = s;
+
+        public void SetProgress(double pct)
+        {
+            if (pct < 0) { Prog.IsIndeterminate = true; return; }
+            Prog.IsIndeterminate = false;
+            Prog.Value = pct;
+        }
+
+        /// <summary>长任务进度文案（如"42% · 210MB / 500MB"）</summary>
+        public void UpdateProgress(long done, long total)
+        {
+            if (total > 0)
+            {
+                SetProgress(Math.Min(100, done * 100.0 / total));
+                Main.Text = $"{Math.Min(100, done * 100.0 / total):F0}% · {done / 1048576.0:F0}MB / {total / 1048576.0:F0}MB";
+            }
+        }
     }
 }
