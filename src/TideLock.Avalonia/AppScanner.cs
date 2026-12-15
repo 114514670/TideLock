@@ -17,7 +17,9 @@ namespace TideLock
         public string ExePath;
         public string Name;
         public string SourceDir;
-        public Avalonia.Media.Imaging.Bitmap Icon;   // 内存缓存
+        public bool Missing;                          // 锁定记录还在，但文件已不存在
+        public Avalonia.Media.Imaging.Bitmap Icon;    // 内存缓存
+        internal int Priority;                        // 名称可信度（越大越优先）
     }
 
     public static class AppScanner
@@ -172,74 +174,168 @@ namespace TideLock
             finally { if (hIcon != IntPtr.Zero) DestroyIcon(hIcon); }
         }
 
-        // ---------- 扫描 ----------
+        // ---------- 扫描：直接读系统「已安装应用」 ----------
+        //  来源：App Paths（注册表） + 卸载项（DisplaysName/DisplayIcon）
+        //        + 开始菜单/桌面快捷方式 → 合并去重，名称取可信度最高者
         public static List<AppItem> Scan(Action<int, int> progress = null)
         {
             var seen = new Dictionary<string, AppItem>(StringComparer.OrdinalIgnoreCase);
             if (!OperatingSystem.IsWindows()) return new List<AppItem>(seen.Values);
+
+            int step = 0;
+            void Tick() { step++; progress?.Invoke(step, 5); }
+
+            // ---------- 1) App Paths：EXE 的权威登记处 ----------
+            const string AppPaths = @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths";
+            foreach (var view in new[] { Reg.VIEW_64, Reg.VIEW_32 })
+                foreach (var root in new[] { Reg.HKLM, Reg.HKCU })
+                {
+                    foreach (var sub in Reg.SubKeys(root, AppPaths, view))
+                    {
+                        var p = CleanExePath(Reg.GetString(root, AppPaths + "\\" + sub, "", view));
+                        if (p != null) Add(seen, p, Path.GetFileNameWithoutExtension(sub), 2, "");
+                    }
+                }
+            Tick();
+
+            // ---------- 2) 卸载项：系统「应用和功能」列表的来源 ----------
+            const string Uninst = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+            foreach (var view in new[] { Reg.VIEW_64, Reg.VIEW_32 })
+                foreach (var root in new[] { Reg.HKLM, Reg.HKCU })
+                {
+                    foreach (var sub in Reg.SubKeys(root, Uninst, view))
+                    {
+                        var key = Uninst + "\\" + sub;
+                        try
+                        {
+                            if (Reg.GetDword(root, key, "SystemComponent", view) == 1) continue;
+                            if (Reg.GetDword(root, key, "NoDisplay", view) == 1) continue;
+                            var name = Reg.GetString(root, key, "DisplayName", view);
+                            if (string.IsNullOrWhiteSpace(name)) continue;
+                            var p = CleanExePath(Reg.GetString(root, key, "DisplayIcon", view));
+                            if (p == null) p = GuessFromInstallLocation(root, key, view);
+                            if (p != null) Add(seen, p, name.Trim(), 4, "");
+                        }
+                        catch { }
+                    }
+                }
+            Tick();
+
+            // ---------- 3) 开始菜单 / 桌面快捷方式（用户实际点的入口） ----------
             var dirs = new List<string>();
             void AddDir(string d) { if (!string.IsNullOrEmpty(d) && !dirs.Contains(d)) dirs.Add(d); }
-
             AddDir(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu));
             AddDir(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu));
             AddDir(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
             AddDir(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
 
-            int done = 0, total = Math.Max(1, dirs.Count);
             foreach (var d in dirs)
             {
-                progress?.Invoke(++done, total);
                 if (!Directory.Exists(d)) continue;
                 try
                 {
                     foreach (var f in Directory.EnumerateFiles(d, "*.lnk", SearchOption.AllDirectories))
                     {
-                        var target = ResolveLnk(f);
-                        if (string.IsNullOrEmpty(target)) continue;
-                        target = target.Trim('"');
-                        if (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
-                        if (!File.Exists(target) || seen.ContainsKey(target)) continue;
-                        seen[target] = new AppItem { ExePath = target, Name = Path.GetFileNameWithoutExtension(target), SourceDir = d };
+                        var target = CleanExePath(ResolveLnk(f));
+                        if (target == null) continue;
+                        Add(seen, target, Path.GetFileNameWithoutExtension(f), 3, d);
                     }
                 }
                 catch { }
             }
+            Tick();
 
-            foreach (var d in new[] {
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
-            {
-                if (!Directory.Exists(d)) continue;
-                try
-                {
-                    foreach (var f in Directory.EnumerateFiles(d, "*.exe", SearchOption.TopDirectoryOnly))
-                    {
-                        if (seen.ContainsKey(f) || f.IndexOf("unins", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                        seen[f] = new AppItem { ExePath = f, Name = Path.GetFileNameWithoutExtension(f), SourceDir = d };
-                    }
-                    foreach (var sub in Directory.EnumerateDirectories(d))
-                    {
-                        try
-                        {
-                            foreach (var f in Directory.EnumerateFiles(sub, "*.exe", SearchOption.TopDirectoryOnly))
-                            {
-                                if (seen.ContainsKey(f)) continue;
-                                if (f.IndexOf("unins", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                                seen[f] = new AppItem { ExePath = f, Name = Path.GetFileNameWithoutExtension(f), SourceDir = sub };
-                            }
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
-            }
-
-            // 不列出 TideLock 自身目录下的文件
+            // ---------- 4) 过滤噪声 + 自身 ----------
             var selfDir = Path.GetDirectoryName(Environment.ProcessPath) ?? "";
-            var list = seen.Values.Where(a => selfDir.Length == 0 ||
-                    !a.ExePath.StartsWith(selfDir, StringComparison.OrdinalIgnoreCase)).ToList();
+            var list = new List<AppItem>();
+            foreach (var a in seen.Values)
+            {
+                if (selfDir.Length > 0 && a.ExePath.StartsWith(selfDir, StringComparison.OrdinalIgnoreCase)) continue;
+                if (LooksNoise(a.ExePath)) continue;
+                list.Add(a);
+            }
+            Tick();
+
             list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
             return list;
+        }
+
+        /// <summary>去掉引号/参数/图标序号，只保留存在的 .exe 路径</summary>
+        static string CleanExePath(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            var s = raw.Trim();
+            if (s.StartsWith("\""))
+            {
+                int q = s.IndexOf('"', 1);
+                if (q > 1) s = s.Substring(1, q - 1);
+            }
+            else
+            {
+                int comma = s.IndexOf(',');
+                if (comma > 0 && s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase) > 0) s = s.Substring(0, comma);
+            }
+            try { s = Environment.ExpandEnvironmentVariables(s); } catch { }
+            int i = s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            if (i < 0) return null;
+            s = s.Substring(0, i + 4).Trim().Trim('"');
+            if (s.Length < 5 || !Path.IsPathRooted(s)) return null;
+            try { return File.Exists(s) ? Path.GetFullPath(s) : null; } catch { return null; }
+        }
+
+        static void Add(Dictionary<string, AppItem> map, string path, string name, int priority, string sourceDir)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            if (string.IsNullOrWhiteSpace(name)) name = Path.GetFileNameWithoutExtension(path);
+            if (map.TryGetValue(path, out var old))
+            {
+                if (priority > old.Priority) { old.Name = name; old.Priority = priority; }
+                return;
+            }
+            map[path] = new AppItem { ExePath = path, Name = name.Trim(), SourceDir = sourceDir, Priority = priority };
+        }
+
+        /// <summary>卸载项没有 DisplayIcon 时，从 InstallLocation 里唯一的 EXE 推断</summary>
+        static string GuessFromInstallLocation(IntPtr root, string key, int view)
+        {
+            try
+            {
+                var loc = Reg.GetString(root, key, "InstallLocation", view);
+                if (string.IsNullOrWhiteSpace(loc)) return null;
+                loc = Environment.ExpandEnvironmentVariables(loc).Trim().Trim('"');
+                if (!Directory.Exists(loc)) return null;
+                string only = null; int n = 0;
+                foreach (var f in Directory.EnumerateFiles(loc, "*.exe", SearchOption.TopDirectoryOnly))
+                {
+                    if (LooksNoise(f)) continue;
+                    only = f; n++;
+                    if (n > 1) break;
+                }
+                return n == 1 ? only : null;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>安装器 / 更新器 / 卸载器 / 系统组件等不应出现在应用列表里</summary>
+        static bool LooksNoise(string path)
+        {
+            var f = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+            if (f.Length == 0) return true;
+            if (f.StartsWith("unins") || f.StartsWith("uninst") || f.StartsWith("uninstall")) return true;
+            if (f.StartsWith("setup") || f.StartsWith("install") || f.StartsWith("update") || f.EndsWith("updater")) return true;
+            if (f.StartsWith("crash") || f.Contains("crashpad") || f.Contains("report")) return true;
+            if (f.StartsWith("vcredist") || f.Contains("vc_redist") || f.StartsWith("dotnet")) return true;
+            if (f == "msiexec" || f == "cmd" || f == "powershell" || f == "wscript" || f == "cscript") return true;
+
+            foreach (var bad in new[]
+            {
+                @"\Windows\", @"\WindowsApps\", @"\Common Files\", @"\Windows\System32",
+                @"\ProgramData\Microsoft\", @"\Microsoft\EdgeUpdate\", @"\Google\Update\",
+                @"\Package Cache\", @"\$Recycle.Bin\", @"\Temp\", @"\SoftwareDistribution\"
+            })
+                if (path.IndexOf(bad, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+
+            return false;
         }
     }
 }

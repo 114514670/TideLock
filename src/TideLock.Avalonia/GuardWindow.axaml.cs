@@ -1,17 +1,19 @@
 // ============================================================
-//  GuardWindow —— 极简解锁窗（MD3）
-//  应用名 + 密码圆点 + 数字键盘（物理键盘同步）
+//  GuardWindow —— 解锁窗（MD3）
+//  · 无数字键盘：纯键盘输入；一个字符 = 一个实心圆点；
+//    退格只把圆点变空心框（保留槽位）
+//  · 密码正确后：圆点淡出，密码区显示 WinUI3 风格不确定进度条（循环）
+//  · 应用已启动 或 3 秒倒计时结束 → 关闭本窗口，余下重封由后台完成
 // ============================================================
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 
@@ -19,175 +21,293 @@ namespace TideLock
 {
     public partial class GuardWindow : Window
     {
-        readonly string _exePath;
-        readonly StringBuilder _pw = new StringBuilder();
-        readonly Border[] _dots = new Border[8];
-        bool _busy = false;
-        int _fails = 0;                 // 连续失败次数 → 递增等待，拖慢暴力尝试
+        readonly string _exePath, _vault;
+        readonly IBrush _filled, _outline;
+        readonly List<Border> _dots = new List<Border>();
+        double _pitch = 20;          // 圆点间距（长密码自动压缩）
+        bool _busy, _working;
+        int _fails;
+        bool _closed;
+
+        DispatcherTimer _closeTimer;     // 3 秒强制关窗
+        DispatcherTimer _barTimer;       // 不确定进度条循环
+        double _barPhase, _trackW, _segW;
+
         public bool Invalid;
 
         public GuardWindow(string exePath)
         {
             InitializeComponent();
             _exePath = exePath;
+            _vault = exePath + TideVault.VaultExt;
+            _filled = (IBrush)Application.Current.FindResource("Brush.Primary");
+            _outline = (IBrush)Application.Current.FindResource("Brush.Outline");
 
             var hint = LockEngine.ReadHint(exePath);
             if (!string.IsNullOrEmpty(hint)) { HintL.Text = "提示：" + hint; HintL.IsVisible = true; }
 
-            var vault = exePath + TideVault.VaultExt;
-            if (!File.Exists(vault))
+            if (!File.Exists(_vault) && !File.Exists(exePath + TideVault.LegacyVaultExt))
             {
                 Invalid = true;      // 由调用方决定不 Show，避免 Close 后再 Show 崩溃
                 return;
             }
 
             AppName.Text = Path.GetFileNameWithoutExtension(exePath);
-            Opened += (_, _) => Focus();
             var bmp = AppScanner.GetIcon(exePath, 48);
             if (bmp != null) AppIcon.Source = bmp; else AppIcon.IsVisible = false;
 
-            BuildDots();
-            BuildPad();
-            Opened += (_, _) => Focus();
+            Opened += (_, _) =>
+            {
+                Input.Focus();
+                Motion.Enter(this, 0, 8, 0.97, 200);   // 窗口轻微入场
+            };
         }
 
-        void BuildDots()
+        // ---------- 圆点槽位 ----------
+        void OnInputChanged(object s, TextChangedEventArgs e)
         {
-            for (int i = 0; i < _dots.Length; i++)
+            int n = Input.Text?.Length ?? 0;
+            EnsureSlots(n);
+            Placeholder.IsVisible = _dots.Count == 0;
+            if (!_busy) SetStatus(" ");
+        }
+
+        void EnsureSlots(int n)
+        {
+            while (_dots.Count < n)
             {
-                var d = new Border
+                var dot = new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5) };
+                DotsCanvas.Children.Add(dot);
+                _dots.Add(dot);
+                Motion.PopIn(dot);          // 每输入一位：圆点弹出
+            }
+            LayoutSlots();
+            for (int i = 0; i < _dots.Count; i++) FillDot(_dots[i], i < n);
+        }
+
+        void LayoutSlots()
+        {
+            int count = _dots.Count;
+            _pitch = count <= 14 ? 20 : Math.Max(9, 300.0 / count);
+            for (int i = 0; i < count; i++)
+            {
+                Canvas.SetLeft(_dots[i], i * _pitch);
+                Canvas.SetTop(_dots[i], 8);
+            }
+            double w = count * _pitch;
+            DotsCanvas.Width = w;
+            Track.Width = w;
+            LenL.IsVisible = count > 24;
+            LenL.Text = count > 24 ? $"已输入 {count} 位" : "";
+        }
+
+        void FillDot(Border dot, bool filled)
+        {
+            dot.Background = filled ? _filled : Brushes.Transparent;
+            dot.BorderBrush = _outline;
+            dot.BorderThickness = filled ? new Thickness(0) : new Thickness(1.5);
+        }
+
+        // ---------- 解锁 ----------
+        async void TryUnlock()
+        {
+            if (_busy || _working || Invalid) return;
+            var pw = Input.Text ?? "";
+            if (pw.Length < 4) { SetStatus("密码至少 4 位", error: true); Input.Focus(); return; }
+
+            _busy = true;
+            UnlockBtn.IsEnabled = false;
+
+            if (_fails >= 5)
+            {
+                int wait = _fails >= 15 ? 15000 : _fails >= 10 ? 6000 : 2500;
+                SetStatus("尝试次数过多，请稍候…");
+                await Task.Delay(wait);
+                _busy = false;
+                UnlockBtn.IsEnabled = true;
+                SetStatus("可以重新输入密码了");
+                Input.Focus();
+                return;
+            }
+
+            SetStatus("正在校验密码…");
+            bool ok;
+            try { ok = await Task.Run(() => TideVault.TryVerifyFile(TideCore.LockKeys(pw), _vault)); }
+            catch (Exception ex) { App.LogError("GuardVerify", ex); ok = false; }
+            if (!ok) { FailWrong(); return; }
+
+            // 密码正确：圆点淡出 → 密码区循环显示不确定进度条；3 秒兜底关窗
+            _working = true;
+            Input.IsReadOnly = true;
+            SetStatus("密码正确，正在解锁…");
+            HideDots();
+            StartIndeterminate();
+            ArmCloseTimer();
+
+            var path = _exePath;
+            _ = Task.Run(() =>
+            {
+                try
                 {
-                    Width = 12, Height = 12, CornerRadius = new CornerRadius(6),
-                    BorderBrush = (IBrush)Application.Current.FindResource("Brush.Outline"),
-                    BorderThickness = new Thickness(1.5),
-                    Background = Brushes.Transparent,
-                    Margin = new Thickness(8, 0, 8, 0)
-                };
-                Dots.Children.Add(d);
-                _dots[i] = d;
-            }
-        }
+                    LockEngine.GuardUnlockAndRun(path, pw,
+                        s2 => Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_closed) return;
+                            SetStatus(s2);
+                            if (s2.Contains("正在打开") || s2.Contains("正在启动"))
+                                _ = Task.Delay(320).ContinueWith(_ => Dispatcher.UIThread.Post(CloseOnce));
+                        }),
+                        (done, total) => Dispatcher.UIThread.Post(() => { if (!_closed) SetProgress(done, total); }));
 
-        void RefreshDots()
-        {
-            var filled = (IBrush)Application.Current.FindResource("Brush.Primary");
-            for (int i = 0; i < _dots.Length; i++)
-                _dots[i].Background = i < _pw.Length ? filled : Brushes.Transparent;
-        }
-
-        void BuildPad()
-        {
-            string[] keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫" };
-            foreach (var k in keys)
-            {
-                if (k == "") { Pad.Children.Add(new Border()); continue; }
-                var b = new Button
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        CloseOnce();
+                        // 独立看门实例（没有主窗口）在重封完成后退出进程
+                        if (App.MainWin == null) Dispatcher.UIThread.Post(() => Environment.Exit(0));
+                    });
+                }
+                catch (CryptographicException)
                 {
-                    Classes = { "keypad" },
-                    Content = k,
-                    Height = 60,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch,
-                    Margin = new Thickness(5, 4, 5, 4),
-                    FontSize = k == "⌫" ? 16 : 22,
-                    Tag = k
-                };
-                b.Click += OnPadKey;
-                Pad.Children.Add(b);
-            }
+                    Dispatcher.UIThread.Post(() => { if (!_closed) { _working = false; Input.IsReadOnly = false; FailWrong(); } });
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.UIThread.Post(() => { if (!_closed) { _working = false; Input.IsReadOnly = false; Fail("解锁失败：" + ex.Message); } });
+                }
+            });
         }
 
-        void OnPadKey(object s, RoutedEventArgs e)
+        // 圆点淡出（被进度条接管）
+        void HideDots()
         {
-            if (_busy) return;
-            var k = (string)((Button)s).Tag;
-            if (k == "⌫") { if (_pw.Length > 0) _pw.Length--; }
-            else _pw.Append(k[0]);
-            RefreshDots();
-            if (_pw.Length > 0) { StatusL.Text = " "; StatusL.Foreground = (IBrush)Application.Current.FindResource("Brush.OnSurfaceVariant"); }
+            foreach (var d in _dots) FadeOutDot(d);
+            _dots.Clear();
+            Placeholder.IsVisible = false;
+            LenL.IsVisible = false;
         }
 
-        void OnKey(object s, KeyEventArgs e)
+        void FadeOutDot(Border dot)
         {
-            if (_busy) return;
-            var k = e.Key;
-            // 字符输入统一走 TextInput（支持字母/符号/输入法，与"设置密码"允许任意字符保持一致）
-            if (k == Key.Back) { if (_pw.Length > 0) _pw.Length--; }
-            else if (k == Key.Enter) { TryUnlock(); e.Handled = true; return; }
-            else if (k == Key.Escape) { Close(); e.Handled = true; return; }
-            else return;
-            RefreshDots();
-            StatusL.Text = " ";
-            StatusL.Foreground = (IBrush)Application.Current.FindResource("Brush.OnSurfaceVariant");
-            e.Handled = true;
-        }
-
-        void OnTextInput(object s, TextInputEventArgs e)
-        {
-            if (_busy || string.IsNullOrEmpty(e.Text)) return;
-            foreach (var ch in e.Text)
+            var start = DateTime.UtcNow;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+            timer.Tick += (_, _) =>
             {
-                if (char.IsControl(ch)) continue;
-                if (_pw.Length >= 64) break;
-                _pw.Append(ch);
-            }
-            RefreshDots();
-            StatusL.Text = " ";
-            StatusL.Foreground = (IBrush)Application.Current.FindResource("Brush.OnSurfaceVariant");
-            e.Handled = true;
+                double p = Math.Min(1, (DateTime.UtcNow - start).TotalMilliseconds / 140.0);
+                dot.Opacity = 1 - p;
+                if (p >= 1) { timer.Stop(); DotsCanvas.Children.Remove(dot); }
+            };
+            timer.Start();
         }
 
-        void OnCancel(object s, RoutedEventArgs e) => Close();
+        // WinUI3 风格不确定进度条：一小段在密码区从左到右循环滑动
+        void StartIndeterminate()
+        {
+            _trackW = Math.Max(140, DotsCanvas.Width);
+            _segW = Math.Max(36, _trackW * 0.32);
+            Track.Width = _trackW;
+            Track.IsVisible = true;
+            Sweep.IsVisible = true;
+            Sweep.Width = _segW;
+            _barPhase = 0;
+
+            _barTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            _barTimer.Tick += (_, _) =>
+            {
+                _barPhase += 0.016 / 1.15;             // 1.15 秒一轮
+                if (_barPhase > 1) _barPhase -= 1;
+                double e = _barPhase * _barPhase * (3 - 2 * _barPhase);   // smoothstep
+                Sweep.Margin = new Thickness((_trackW - _segW) * e, 0, 0, 0);
+                Sweep.Opacity = Math.Min(1, Math.Min(_barPhase, 1 - _barPhase) * 8);  // 两端淡入淡出
+            };
+            _barTimer.Start();
+        }
+
+        void ArmCloseTimer()
+        {
+            if (_closeTimer != null) return;
+            _closeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            _closeTimer.Tick += (_, _) => { _closeTimer.Stop(); _closeTimer = null; CloseOnce(); };
+            _closeTimer.Start();
+        }
+
+        void CloseOnce()
+        {
+            if (_closed) return;
+            _closed = true;
+            try { Close(); } catch { }
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _closeTimer?.Stop(); _closeTimer = null;
+            _barTimer?.Stop(); _barTimer = null;
+            base.OnClosed(e);
+        }
+
+        void FailWrong()
+        {
+            _busy = false;
+            UnlockBtn.IsEnabled = true;
+            Prog.IsVisible = false;
+            _fails++;
+            SetStatus(_fails >= 5
+                ? $"密码不正确（已失败 {_fails} 次，再次尝试需等待）"
+                : "密码不正确", error: true);
+            Input.Text = "";        // TextChanged → 所有槽位变空心框
+            Input.Focus();
+        }
+
+        bool Fail(string msg)
+        {
+            _busy = false;
+            _closeTimer?.Stop(); _closeTimer = null;    // 失败时不要被 3 秒兜底强行关窗
+            UnlockBtn.IsEnabled = true;
+            Prog.IsVisible = false;
+            SetStatus(msg, error: true);
+            MsgDialog.Show(msg, error: true);
+            Input.Focus();
+            return false;
+        }
 
         void SetStatus(string text, bool error = false)
         {
             StatusL.Text = text;
             StatusL.Foreground = (IBrush)Application.Current.FindResource(error ? "Brush.Error" : "Brush.OnSurfaceVariant");
+            if (text.Contains("打开") || text.Contains("启动")) Prog.IsVisible = false;
         }
 
-        void TryUnlock()
+        void SetProgress(long done, long total)
         {
-            if (_busy) return;
-            if (_pw.Length < 4) { SetStatus("密码至少 4 位", error: true); return; }
-            _busy = true;
-            if (_fails >= 5)
-            {
-                int wait = _fails >= 15 ? 15000 : _fails >= 10 ? 6000 : 2500;
-                SetStatus("尝试次数过多，请稍候…");
-                Task.Delay(wait).ContinueWith(_ => Dispatcher.UIThread.Post(() => { _busy = false; TryUnlock(); }));
-                return;
-            }
-            SetStatus("潮汐密钥派生中…");
-
-            string password = _pw.ToString();
-            string path = _exePath;
-            Task.Run(() =>
-            {
-                try
-                {
-                    App.RunningGuards++;
-                    // 统一走 LockEngine（含启动失败回滚：还原看门，不留未保护状态）
-                    LockEngine.GuardUnlockAndRun(path, password, s2 => Dispatcher.UIThread.Post(() => SetStatus(s2)));
-                    Dispatcher.UIThread.Post(Close);
-                }
-                catch (CryptographicException) { Fail("PASSWORD_WRONG"); }
-                catch (Exception ex) { Fail("解锁失败：" + ex.Message); }
-                finally { App.RunningGuards--; }
-            });
+            if (total <= 0) return;
+            Prog.IsVisible = true;
+            Prog.IsIndeterminate = false;
+            Prog.Value = Math.Min(100, done * 100.0 / total);
         }
 
-        bool Fail(string msg) => Dispatcher.UIThread.Invoke(() =>
+        // ---------- 窗口交互 ----------
+        void OnUnlock(object s, RoutedEventArgs e) => TryUnlock();
+
+        void OnCardPressed(object s, PointerPressedEventArgs e)
         {
-            _busy = false;
-            if (msg == "PASSWORD_WRONG")
+            if (DialogHost.InsideButton(e.Source)) return;
+            Input.Focus();
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+        }
+
+        void OnKey(object s, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; CloseOnce(); return; }
+            if (e.Key == Key.Enter) { e.Handled = true; TryUnlock(); return; }
+            if (_busy || _working) return;
+            if (e.Key == Key.Back)     // 焦点不在输入框时的兜底退格
             {
-                _fails++;
-                SetStatus(_fails >= 5 ? $"密码不正确（已失败 {_fails} 次，再次尝试需等待）" : "密码不正确", error: true);
-                _pw.Clear();
-                RefreshDots();
+                var t = Input.Text ?? "";
+                if (t.Length > 0) Input.Text = t.Substring(0, t.Length - 1);
+                Input.Focus();
+                e.Handled = true;
             }
-            else MsgDialog.Show(msg, error: true);
-            return false;
-        });
+        }
+
+        void OnCancel(object s, RoutedEventArgs e) => CloseOnce();
     }
 }

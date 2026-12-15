@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="TideLock.MdTitleBar"
+             Height="48" Background="Transparent">
+    <Grid ColumnDefinitions="Auto,*,Auto" PointerPressed="OnDrag">
+        <!-- 品牌 -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" Margin="18,0,0,0" VerticalAlignment="Center">
+            <Image Width="24" Height="24" Source="avares://TideLock/brand.png"/>
+            <TextBlock x:Name="TitleText" Text="潮汐应用锁" FontSize="13" FontWeight="Medium"
+                       VerticalAlignment="Center" Foreground="{DynamicResource Brush.OnSurface}"/>
+            <TextBlock Text="TideLock" FontSize="11" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Brush.OnSurfaceVariant}" Margin="0,1,0,0"/>
+        </StackPanel>
+
+        <!-- 窗口按钮（MD3）：16×16 网格字形，旋转围绕正方形中心 = 视觉中心 -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" x:Name="Buttons"
+                    VerticalAlignment="Center" Margin="0,0,10,0" Spacing="2">
+            <Button Classes="titlebar" x:Name="MinBtn" Click="OnMin" ToolTip.Tip="最小化">
+                <Grid Width="16" Height="16">
+                    <Path Classes="tbicon" Data="M3,7.6h10v0.8H3z"/>
+                </Grid>
+            </Button>
+            <Button Classes="titlebar" x:Name="MaxBtn" Click="OnMax" ToolTip.Tip="最大化 / 还原">
+                <Grid Width="16" Height="16">
+                    <Path Classes="tbicon" Data="F1 M3,3h10v10H3z M4.2,4.2v7.6h7.6V4.2z"/>
+                </Grid>
+            </Button>
+            <Button Classes="titlebar close" x:Name="CloseBtn" Click="OnClose" ToolTip.Tip="关闭">
+                <Grid Width="16" Height="16">
+                    <Path Classes="tbicon" Data="M4,4.85L4.85,4L8,7.15L11.15,4L12,4.85L8.85,8L12,11.15L11.15,12L8,8.85L4.85,12L4,11.15L7.15,8L4,4.85z"/>
+                </Grid>
+            </Button>
+        </StackPanel>
+    </Grid>
+</UserControl>

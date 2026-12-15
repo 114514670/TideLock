@@ -12,8 +12,30 @@ namespace TideLock
 {
     public static class TideVault
     {
-        public const string VaultExt = ".tidevault";
+        // 新封印后缀：原文件 + .TideLock（如 报告.docx.TideLock）
+        public const string VaultExt = ".TideLock";
+        // v1~v4 旧后缀：只读兼容，下次改密/重封时自动升级
+        public const string LegacyVaultExt = ".tidevault";
+
         static readonly byte[] MagicTlf1 = { (byte)'T', (byte)'L', (byte)'F', (byte)'1' };
+
+        /// <summary>已在磁盘上的封印路径（新版优先，兼容旧版）；不存在返回 null</summary>
+        public static string ExistingVault(string path)
+        {
+            var v = path + VaultExt;
+            if (File.Exists(v)) return v;
+            var l = path + LegacyVaultExt;
+            return File.Exists(l) ? l : null;
+        }
+
+        /// <summary>新建封印使用的路径（若只有旧版封印则沿用旧路径，避免升级时无谓改名）</summary>
+        public static string VaultPathFor(string path)
+        {
+            var v = path + VaultExt;
+            if (File.Exists(v)) return v;
+            var l = path + LegacyVaultExt;
+            return File.Exists(l) ? l : v;
+        }
 
         // ================= 元信息（不解密） =================
         public sealed class VaultMeta

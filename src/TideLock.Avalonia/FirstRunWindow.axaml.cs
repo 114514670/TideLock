@@ -1,3 +1,5 @@
+using System;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 
@@ -8,25 +10,29 @@ namespace TideLock
         public string MasterPassword;
         public bool Success;
 
-        public FirstRunWindow() { InitializeComponent(); }
+        public FirstRunWindow() { InitializeComponent(); Opened += (_, _) => Pw1.Focus(); }
 
-        void OnPwChanged(object s, Avalonia.Controls.TextChangedEventArgs e) => StrengthL.Text = PwStrength.Assess(Pw1.Text);
+        void OnPwChanged(object s, TextChangedEventArgs e) => StrengthL.Text = PwStrength.Assess(Pw1.Text);
 
-        void OnOk(object s, RoutedEventArgs e)
+        async void OnOk(object s, RoutedEventArgs e)
         {
+            if (!IsVisible) return;
             var p1 = Pw1.Text ?? "";
-            if (p1.Length < 4) { MsgDialog.Show("主密码至少 4 位。"); Pw1.Focus(); return; }
-            if (p1 != (Pw2.Text ?? "")) { MsgDialog.Show("两次输入不一致。"); Pw2.Focus(); return; }
+            if (p1.Length < 4) { MsgDialog.Show("主密码至少 4 位。", owner: this); Pw1.Focus(); return; }
+            if (p1 != (Pw2.Text ?? "")) { MsgDialog.Show("两次输入不一致。", owner: this); Pw2.Focus(); return; }
 
+            var busy = BusyWindow.Show("正在创建锁定数据库…", this);
+            busy.SetDetail("潮汐密钥派生 600,000 轮 · 正在生成加密数据库");
+            string err = null;
             try
             {
-                LockStore.Initialize(p1, new LockDb(), HintBox.Text ?? "");
+                var hint = HintBox.Text ?? "";
+                await Task.Run(() => LockStore.Initialize(p1, new LockDb(), hint));
             }
-            catch (System.Exception ex)
-            {
-                MsgDialog.Show("初始化失败：" + ex.Message, error: true);
-                return;
-            }
+            catch (Exception ex) { App.LogError("FirstRun", ex); err = ex.Message; }
+            finally { busy.Finish(); }
+
+            if (err != null) { MsgDialog.Show("初始化失败：" + err, error: true, owner: this); return; }
             MasterPassword = p1;
             Success = true;
             Close();

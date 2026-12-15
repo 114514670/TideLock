@@ -2,21 +2,21 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="TideLock.GuardWindow"
         Title="TideLock 解锁" Icon="/icon.ico"
-        Width="370" SizeToContent="Height"
+        Width="380" SizeToContent="Height"
         WindowStartupLocation="CenterScreen" CanResize="False"
         SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" Focusable="True"
-        KeyDown="OnKey" TextInput="OnTextInput">
+        KeyDown="OnKey">
     <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
             BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
-            Padding="20,10,20,18">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+            Padding="22,10,22,20" PointerPressed="OnCardPressed">
+        <StackPanel Spacing="0">
             <!-- 关闭 -->
-            <Button Grid.Row="0" Classes="md3 text" Content="✕" Click="OnCancel" FontSize="13"
-                    HorizontalAlignment="Right" MinHeight="32" Padding="12,0" Margin="0,0,-8,0"/>
+            <Button Classes="md3 text" Content="✕" Click="OnCancel" FontSize="13"
+                    HorizontalAlignment="Right" MinHeight="32" Padding="12,0" Margin="0,0,-10,0"/>
 
             <!-- 图标 + 名称 -->
-            <StackPanel Grid.Row="1" HorizontalAlignment="Center" Spacing="6" Margin="0,0,0,0">
+            <StackPanel Spacing="6" Margin="0,2,0,0">
                 <Image x:Name="AppIcon" Width="52" Height="52" HorizontalAlignment="Center"/>
                 <TextBlock x:Name="AppName" Text="应用" FontSize="20" FontWeight="Medium"
                            Foreground="{DynamicResource Brush.OnSurface}" HorizontalAlignment="Center"/>
@@ -25,18 +25,37 @@
                            Margin="0,6,0,0" TextWrapping="Wrap" MaxWidth="300" TextAlignment="Center"/>
             </StackPanel>
 
-            <!-- 密码圆点 -->
-            <StackPanel Grid.Row="2" x:Name="Dots" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0"/>
+            <!-- 密码圆点：输入一个字符显示一个实心点；删除后留下空心框（不消失） -->
+            <Grid x:Name="DotsHost" Height="26" Margin="0,22,0,2" HorizontalAlignment="Center" MinWidth="120">
+                <Border x:Name="Track" Height="8" Width="0" CornerRadius="4" Opacity="0.45"
+                        Background="{DynamicResource Brush.OutlineVariant}"
+                        HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False"/>
+                <Canvas x:Name="DotsCanvas" Height="26" Width="0"
+                        HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                <!-- WinUI3 风格伪加载条：从左向右扫过，覆盖即删点 -->
+                <Border x:Name="Sweep" Height="8" Width="0" CornerRadius="4"
+                        Background="{DynamicResource Brush.Primary}"
+                        HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False"/>
+                <TextBlock x:Name="Placeholder" Text="输入应用密码" Classes="muted"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <TextBox x:Name="Input" Width="2" Height="2" Opacity="0.01" IsTabStop="True"
+                         Background="Transparent" BorderThickness="0" Padding="0"
+                         MaxLength="64" FontSize="2" TextChanged="OnInputChanged"/>
+            </Grid>
+            <TextBlock x:Name="LenL" Classes="label" HorizontalAlignment="Center" IsVisible="False" Margin="0,2,0,0"/>
 
-            <!-- 状态 -->
-            <TextBlock Grid.Row="3" x:Name="StatusL" Text=" " Classes="muted" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+            <!-- 状态 + 进度 -->
+            <StackPanel Spacing="8" HorizontalAlignment="Center" Margin="0,14,0,0">
+                <TextBlock x:Name="StatusL" Text=" " Classes="muted" HorizontalAlignment="Center"/>
+                <ProgressBar x:Name="Prog" Width="260" Height="6" CornerRadius="3"
+                             Minimum="0" Maximum="100" IsIndeterminate="True" IsVisible="False"/>
+            </StackPanel>
 
-            <!-- 数字键盘 -->
-            <UniformGrid Grid.Row="4" x:Name="Pad" Columns="3" Rows="4" Margin="0,12,0,0"
-                         HorizontalAlignment="Center" Width="288"/>
+            <Button x:Name="UnlockBtn" Classes="md3" Content="解锁" Click="OnUnlock"
+                    Width="200" HorizontalAlignment="Center" Margin="0,16,0,0"/>
 
-            <TextBlock Grid.Row="5" Text="TideLock · 退出后自动重新上锁" FontSize="10"
+            <TextBlock Text="支持键盘输入 · 回车解锁 · 退出后自动重新上锁" FontSize="10"
                        Foreground="{DynamicResource Brush.Outline}" HorizontalAlignment="Center" Margin="0,12,0,0"/>
-        </Grid>
+        </StackPanel>
     </Border>
 </Window>

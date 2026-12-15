@@ -2,17 +2,30 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="TideLock.BusyWindow"
         Title="请稍候" Icon="/icon.ico"
-        Width="360" SizeToContent="Height"
-        WindowStartupLocation="CenterOwner" CanResize="False" ShowInTaskbar="False"
+        Width="420" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" CanResize="False" ShowInTaskbar="False" Topmost="True"
         SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent">
-    <Border Background="{DynamicResource Brush.Surface}" CornerRadius="24"
+    <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
             BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
             Padding="28,24">
-        <StackPanel Spacing="14" HorizontalAlignment="Center">
-            <ProgressBar x:Name="Prog" IsIndeterminate="True" Width="160" Height="4" CornerRadius="2"
-                         Minimum="0" Maximum="100"/>
-            <TextBlock x:Name="Main" Text="处理中…" Classes="body" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="300"/>
-            <TextBlock Text="潮汐密钥派生 600,000 轮 · 双重 AES-256-GCM" Classes="label" TextAlignment="Center"/>
+        <StackPanel Spacing="14">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Width="36" Height="36" CornerRadius="12" Background="{DynamicResource Brush.PrimaryContainer}">
+                    <Path Stretch="Uniform" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          Fill="{DynamicResource Brush.OnPrimaryContainer}"
+                          Data="M11.99,2C6.47,2,2,6.48,2,12s4.47,10,9.99,10C17.52,22,22,17.52,22,12S17.52,2,11.99,2z M12,20c-4.42,0-8-3.58-8-8s3.58-8,8-8s8,3.58,8,8S16.42,20,12,20z M12.5,7H11v6l5.25,3.15l0.75-1.23l-4.5-2.67V7z"/>
+                </Border>
+                <TextBlock Grid.Column="1" x:Name="Main" Text="处理中…" Classes="body"
+                           VerticalAlignment="Center" Margin="12,0,12,0" TextWrapping="Wrap"/>
+                <TextBlock Grid.Column="2" x:Name="PctText" Text="" Classes="label"
+                           VerticalAlignment="Center" MinWidth="42" TextAlignment="Right"/>
+            </Grid>
+
+            <ProgressBar x:Name="Prog" IsIndeterminate="True" Minimum="0" Maximum="100"
+                         Height="8" CornerRadius="4" Margin="0,2,0,0"/>
+
+            <TextBlock x:Name="Detail" Text="潮汐密钥派生 600,000 轮 · 双重 AES-256-GCM ×2"
+                       Classes="label" TextWrapping="Wrap"/>
         </StackPanel>
     </Border>
 </Window>

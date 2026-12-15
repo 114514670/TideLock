@@ -14,11 +14,12 @@ namespace TideLock
         {
             InitializeComponent();
             _main = main;
-            DbInfo.Text = $"当前保护 {_main.Db.Apps.Count} 个应用 · 潮汐 V3 全程加密 · 不存储任何密码";
+            DbInfo.Text = $"当前保护 {_main.Db.Apps.Count} 个应用 · 潮汐 V4 全程加密 · 不存储任何密码";
             DataDirText.Text = LockStore.DataDir;
             AutoSwitch.IsChecked = Native.GetAutoStart();
             RefreshState();
             _ready = true;
+            Loaded += (_, _) => Motion.Cascade(RootPanel);   // 每次进入"设置"：卡片自上而下展开
         }
 
         void RefreshState()
@@ -50,8 +51,9 @@ namespace TideLock
         {
             var owner = TopLevel.GetTopLevel(this) as Window ?? App.ActiveWindow;
             var dlg = new ChangeMasterDialog(_main);
-            await dlg.ShowDialog<bool?>(owner);
-            DbInfo.Text = $"当前保护 {_main.Db.Apps.Count} 个应用 · 潮汐 V3 全程加密 · 不存储任何密码";
+            await DialogHost.ShowAsync(dlg, owner, () => dlg.Ok);
+            DbInfo.Text = $"当前保护 {_main.Db.Apps.Count} 个应用 · 潮汐 V4 全程加密 · 不存储任何密码";
         }
     }
 }
+

@@ -17,20 +17,18 @@
 #include "miniz.h"
 #include "miniz_zip.h"
 
-#ifdef _MSC_VER
-#pragma comment(lib, "msimg32.lib")
-#endif
-
 /* ---------------- 主题 ---------------- */
-#define COL_BG        RGB(0x1B,0x1B,0x1E)
-#define COL_CARD      RGB(0x27,0x27,0x2B)
-#define COL_STROKE    RGB(0x3A,0x3A,0x41)
-#define COL_TEXT      RGB(0xF0,0xF0,0xF3)
-#define COL_TEXT2     RGB(0x9E,0x9E,0xA6)
-#define COL_ACC1      RGB(0x7C,0x6C,0xF0)
-#define COL_ACC2      RGB(0x5A,0x8A,0xF0)
-#define COL_OK        RGB(0x3D,0xD6,0x8C)
-#define COL_ERR       RGB(0xF2,0x6D,0x6D)
+/* MD3 深色主题（纯色，无渐变） */
+#define COL_BG        RGB(0x14,0x12,0x18)
+#define COL_CARD      RGB(0x21,0x1F,0x26)
+#define COL_STROKE    RGB(0x49,0x45,0x4F)
+#define COL_TEXT      RGB(0xE6,0xE0,0xE9)
+#define COL_TEXT2     RGB(0xCA,0xC4,0xD0)
+#define COL_ACC1      RGB(0x67,0x50,0xA4)
+#define COL_ACC2      RGB(0x67,0x50,0xA4)
+#define COL_OK        RGB(0x8C,0xE9,0xA8)
+#define COL_ERR       RGB(0xF2,0xB8,0xB5)
+#define COL_BANNER    RGB(0x1D,0x1B,0x20)
 
 #define W_MAIN 780
 #define H_MAIN 540
@@ -68,7 +66,6 @@ static CRITICAL_SECTION g_lock;
 static unsigned char *g_zipBuf = NULL;
 static unsigned long long g_zipLen = 0;
 static unsigned long long g_totalBytes = 0, g_doneBytes = 0;
-static BOOL (WINAPI *g_pGF)(HDC, PTRIVERTEX, ULONG, PVOID, ULONG, ULONG) = NULL;
 static int g_uninstMode = 0;
 static wchar_t g_uninstDir[MAX_PATH * 2] = L"";
 static int g_runAfter = 0;
@@ -436,16 +433,14 @@ static COLORREF Lighten(COLORREF c, int amt)
     return RGB(r, g, b);
 }
 
+/* 纯色矩形填充（保留函数名，内部不再使用渐变） */
 static void GradR(HDC dc, LONG l, LONG t, LONG rr, LONG b, COLORREF c1, COLORREF c2)
 {
-    if (!g_pGF) return;
-    TRIVERTEX vt[2];
-    vt[0].x = l; vt[0].y = t;
-    vt[0].Red = GetRValue(c1) << 8; vt[0].Green = GetGValue(c1) << 8; vt[0].Blue = GetBValue(c1) << 8; vt[0].Alpha = 0;
-    vt[1].x = rr; vt[1].y = b;
-    vt[1].Red = GetRValue(c2) << 8; vt[1].Green = GetGValue(c2) << 8; vt[1].Blue = GetBValue(c2) << 8; vt[1].Alpha = 0;
-    GRADIENT_RECT gr = { 0, 1 };
-    g_pGF(dc, vt, 2, &gr, 1, GRADIENT_FILL_RECT_H);
+    (void)c2;
+    HBRUSH br = CreateSolidBrush(c1);
+    RECT rc = { l, t, rr, b };
+    FillRect(dc, &rc, br);
+    DeleteObject(br);
 }
 
 /* 圆角矩形（填充 + 描边） */
@@ -460,18 +455,16 @@ static void RRect(HDC dc, LONG l, LONG t, LONG rr, LONG b, int rad, HBRUSH fill,
     DeleteObject(pen);
 }
 
-/* 圆角渐变填充（裁剪区实现） */
+/* 圆角纯色填充（无渐变） */
 static void GradRR(HDC dc, LONG l, LONG t, LONG rr, LONG b, int rad, COLORREF c1, COLORREF c2)
 {
-    HRGN rgn = CreateRoundRectRgn(l, t, rr + 1, b + 1, rad * 2, rad * 2);
-    int saved = SaveDC(dc);
-    SelectClipRgn(dc, rgn);
-    GradR(dc, l, t, rr, b, c1, c2);
-    RestoreDC(dc, saved);
-    DeleteObject(rgn);
+    (void)c2;
+    HBRUSH br = CreateSolidBrush(c1);
+    RRect(dc, l, t, rr, b, rad, br, c1);
+    DeleteObject(br);
 }
 
-/* 主按钮：圆角渐变 + 悬停提亮 */
+/* 主按钮：纯色圆角 + 悬停提亮 */
 static void DrawAccentBtn(HDC dc, RECT *r, const wchar_t *text, int hot)
 {
     COLORREF c1 = Lighten(COL_ACC1, hot ? 28 : 0);
@@ -566,7 +559,7 @@ static void LayoutCtls()
 
 static void DrawLogo(HDC dc, int x, int y)
 {
-    /* 圆角渐变小方块 + 白色锁形（纯 GDI） */
+    /* 纯色圆角小方块 + 白色锁形（纯 GDI） */
     GradRR(dc, x, y, x + 40, y + 40, 10, COL_ACC1, COL_ACC2);
     /* 白锁 */
     HPEN pen = CreatePen(PS_SOLID | PS_GEOMETRIC, 4, RGB(255,255,255));
@@ -580,37 +573,28 @@ static void DrawLogo(HDC dc, int x, int y)
     DeleteObject(pen);
 }
 
-/* MSI 式左侧竖 banner（层次渐变 = 云母质感） */
+/* 左侧竖 banner（纯色，无渐变） */
 static void DrawBanner(HDC dc, int H)
 {
-    /* 三段垂直渐变：亮紫深 → 紫黑 → 融入背景 */
-    TRIVERTEX vt[6];
-    GRADIENT_RECT gr[3];
-    for (int i = 0; i < 3; i++) { gr[i].UpperLeft = i * 2; gr[i].LowerRight = i * 2 + 1; }
+    HBRUSH bg = CreateSolidBrush(COL_BANNER);
+    RECT rc = { 0, 0, BANNER_W, H };
+    FillRect(dc, &rc, bg);
+    DeleteObject(bg);
 
-    COLORREF tops[3] = { RGB(0x3A,0x2E,0x6E), RGB(0x27,0x22,0x48), RGB(0x1D,0x1D,0x24) };
-    COLORREF bots[3] = { RGB(0x27,0x22,0x48), RGB(0x1D,0x1D,0x24), RGB(0x1B,0x1B,0x1E) };
-    int segY[4] = { 0, H / 3, H * 2 / 3, H };
-    for (int i = 0; i < 3; i++)
-    {
-        vt[i*2].x = 0; vt[i*2].y = segY[i];
-        vt[i*2].Red = GetRValue(tops[i]) << 8; vt[i*2].Green = GetGValue(tops[i]) << 8; vt[i*2].Blue = GetBValue(tops[i]) << 8; vt[i*2].Alpha = 0;
-        vt[i*2+1].x = BANNER_W; vt[i*2+1].y = segY[i+1];
-        vt[i*2+1].Red = GetRValue(bots[i]) << 8; vt[i*2+1].Green = GetGValue(bots[i]) << 8; vt[i*2+1].Blue = GetBValue(bots[i]) << 8; vt[i*2+1].Alpha = 0;
-    }
-    if (g_pGF) g_pGF(dc, vt, 6, gr, 3, GRADIENT_FILL_RECT_V);
-
-    /* 顶部 accent 光带（云母高光感） */
-    GradR(dc, 0, 0, BANNER_W, 4, COL_ACC1, COL_ACC2);
+    /* 顶部强调条（纯色） */
+    HBRUSH ac = CreateSolidBrush(COL_ACC1);
+    RECT top = { 0, 0, BANNER_W, 4 };
+    FillRect(dc, &top, ac);
+    DeleteObject(ac);
 
     /* banner 内容：logo + 品名 */
     DrawLogo(dc, 22, 30);
     Txt(dc, 24, 84, L"TideLock", g_fTitle, RGB(255,255,255));
-    Txt(dc, 24, 108, L"潮汐应用锁", g_fSmall, RGB(0xCF,0xC8,0xE8));
+    Txt(dc, 24, 108, L"潮汐应用锁", g_fSmall, RGB(0xCA,0xC4,0xD0));
 
     /* 底部版本 */
-    Txt(dc, 24, H - 34, L"" VER_TEXT, g_fSmall, RGB(0x9F,0x9B,0xC4));
-    Txt(dc, 24, H - 54, L"Windows 7 ~ 11", g_fSmall, RGB(0x8A,0x86,0xB0));
+    Txt(dc, 24, H - 34, L"" VER_TEXT, g_fSmall, RGB(0x93,0x8F,0x99));
+    Txt(dc, 24, H - 54, L"Windows 7 ~ 11", g_fSmall, RGB(0x79,0x74,0x7E));
 
     /* banner 右缘分隔线 */
     RECT sep = { BANNER_W, 0, BANNER_W + 1, H };
@@ -637,7 +621,7 @@ static void Paint(HWND hwnd)
     case PAGE_WELCOME:
     {
         Txt(dc, CX, 96, L"准备安装", g_fTitle, COL_TEXT);
-        Txt(dc, CX, 126, L"潮汐算法 V3（自研）· 双重 AES-256-GCM · PBKDF2 600,000 轮", g_fBody, COL_TEXT2);
+        Txt(dc, CX, 126, L"潮汐算法 V4 · 双重 AES-256-GCM · PBKDF2 600,000 轮", g_fBody, COL_TEXT2);
         Txt(dc, CX, 146, L"兼容 Windows 7 ~ Windows 11 · 全程离线 · 自带运行环境（开箱即用）", g_fBody, COL_TEXT2);
 
         /* 系统检测卡 */
@@ -902,14 +886,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show)
         if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, base)))
             _snwprintf(g_dir, MAX_PATH, L"%s\\TideLock", base);
         else wcscpy(g_dir, L"C:\\TideLock");
-    }
-
-    /* GradientFill 函数指针缓存（原来每帧 LoadLibrary，浪费） */
-    {
-        HMODULE msimg = LoadLibraryW(L"msimg32.dll");
-        if (msimg)
-            g_pGF = (BOOL (WINAPI *)(HDC, PTRIVERTEX, ULONG, PVOID, ULONG, ULONG))
-                    GetProcAddress(msimg, "GradientFill");
     }
 
     /* --uninstall 模式 */

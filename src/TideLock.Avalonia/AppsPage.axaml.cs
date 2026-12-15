@@ -17,6 +17,8 @@ namespace TideLock
     {
         readonly MainWindow _main;
         List<AppItem> _all = new List<AppItem>();
+        bool _scanned;      // 扫描只跑一次；切回页面不再重扫、不清列表（避免"灰掉→消失→重展开"）
+        bool _scanning;
         readonly SolidColorBrush _cPrimary, _cOnPrimary, _cSecondary, _cOnSecondary,
             _cOnSurface, _cOnSurfaceVariant, _cOutlineVariant, _cSurfaceVariant, _cSuccess, _cError;
 
@@ -29,7 +31,11 @@ namespace TideLock
             _cOnSurface = Res("Brush.OnSurface"); _cOnSurfaceVariant = Res("Brush.OnSurfaceVariant");
             _cOutlineVariant = Res("Brush.OutlineVariant"); _cSurfaceVariant = Res("Brush.SurfaceVariant");
             _cSuccess = Res("Brush.Success"); _cError = Res("Brush.Error");
-            Loaded += (s, e) => { if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TIDELOCK_TEST"))) Rescan(false); else Dispatcher.UIThread.Post(Rebuild); };
+            Loaded += (s, e) =>
+            {
+                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TIDELOCK_TEST"))) { Dispatcher.UIThread.Post(Rebuild); return; }
+                if (!_scanned) { _scanned = true; Rescan(false); }   // 首次进入扫描；此后切回来不再重扫
+            };
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TIDELOCK_TEST")))
             {
                 _all = new List<AppItem> {
@@ -47,42 +53,88 @@ namespace TideLock
 
         async void OnBrowse(object s, RoutedEventArgs e)
         {
-            var owner = TopLevel.GetTopLevel(this) as Window;
-            var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            string[] picked;
+            try { picked = FilePicker.PickFiles(Owner); }
+            catch (Exception ex) { App.LogError("Browse", ex); MsgDialog.Show("打开文件选择框失败：" + ex.Message, error: true); return; }
+            if (picked == null || picked.Length == 0) return;
+
+            foreach (var p in picked)
             {
-                Title = "选择要上锁的文件",
-                AllowMultiple = true,
-                FileTypeFilter = new[]
+                try
                 {
-                    new FilePickerFileType("程序") { Patterns = new[] { "*.exe" } },
-                    new FilePickerFileType("所有文件") { Patterns = new[] { "*" } }
+                    if (!File.Exists(p)) continue;
+                    if (LockEngine.IsLocked(p))
+                    {
+                        MsgDialog.Show($"「{Path.GetFileName(p)}」已处于锁定状态。");
+                        continue;
+                    }
+                    var it = _all.FirstOrDefault(a => a.ExePath.Equals(p, StringComparison.OrdinalIgnoreCase));
+                    if (it == null)
+                    {
+                        it = new AppItem { ExePath = p, Name = Path.GetFileNameWithoutExtension(p), SourceDir = "" };
+                        _all.Add(it);
+                    }
+                    if (!await LockFlow(it)) break;      // 取消一次即停下，避免连环弹窗
                 }
-            });
-            if (files == null || files.Count == 0) return;
-            foreach (var f in files)
-            {
-                var path = f.TryGetLocalPath() ?? f.Path.ToString();
-                if (!_all.Any(a => a.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)))
-                    _all.Add(new AppItem { ExePath = path, Name = Path.GetFileNameWithoutExtension(path), SourceDir = "" });
+                catch (Exception ex) { App.LogError("BrowseItem", ex); MsgDialog.Show("处理失败：" + ex.Message, error: true); break; }
             }
             Rebuild();
         }
 
         void Rescan(bool force)
         {
-            IsEnabled = false;
-            var dbPaths = _main.Db.Apps.Select(a => a.ExePath).ToList();   // UI 线程快照，避免与后台枚举竞争
+            if (_scanning) return;
+            _scanning = true;
+            // 只禁"重新扫描"按钮本身，绝不禁用整页（以前整页灰掉 = 卡死观感的根源）
+            if (RescanBtn != null) RescanBtn.IsEnabled = false;
+            if (_all.Count == 0) Rebuild();     // 空列表时先显示"正在扫描"，有数据则保持现状不动
+            // UI 线程快照：名称以数据库为准（用户改过），避免与后台枚举竞争
+            var dbEntries = _main.Db.Apps.Select(a => (a.ExePath, a.Name)).ToList();
             Task.Run(() =>
             {
-                var list = AppScanner.Scan();
-                foreach (var k in dbPaths)
-                    if (File.Exists(k) && !list.Any(a => a.ExePath.Equals(k, StringComparison.OrdinalIgnoreCase)))
-                        list.Add(new AppItem { ExePath = k, Name = Path.GetFileNameWithoutExtension(k), SourceDir = "" });
-                Dispatcher.UIThread.Post(() => { _all = list; Rebuild(); IsEnabled = true; });
+                List<AppItem> list;
+                try { list = AppScanner.Scan(); }
+                catch (Exception ex) { App.LogError("Scan", ex); list = new List<AppItem>(); }
+
+                foreach (var (p, n) in dbEntries)
+                {
+                    if (string.IsNullOrEmpty(p)) continue;
+                    bool exists = File.Exists(p) || TideVault.ExistingVault(p) != null;
+                    var hit = list.FirstOrDefault(a => a.ExePath.Equals(p, StringComparison.OrdinalIgnoreCase));
+                    if (hit != null)
+                    {
+                        if (!string.IsNullOrEmpty(n)) hit.Name = n;
+                        hit.Missing = !exists;
+                    }
+                    else
+                    {
+                        list.Add(new AppItem
+                        {
+                            ExePath = p,
+                            Name = string.IsNullOrEmpty(n) ? Path.GetFileNameWithoutExtension(p) : n,
+                            SourceDir = "",
+                            Missing = !exists
+                        });
+                    }
+                }
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _all = list;
+                    _scanning = false;
+                    if (RescanBtn != null) RescanBtn.IsEnabled = true;
+                    Rebuild();      // 新列表带逐行展开动画
+                });
             });
         }
 
-        bool IsLocked(string exePath) => File.Exists(exePath + TideVault.VaultExt);
+        /// <summary>切回本页时重新播放列表逐行展开（复用的是同一个页面实例）</summary>
+        public void PlayEnter()
+        {
+            if (_all.Count > 0) Motion.Cascade(List, 28, 14, 240, 340);
+        }
+
+        bool IsLocked(string exePath) => LockEngine.IsLocked(exePath);
 
         void Rebuild()
         {
@@ -95,24 +147,39 @@ namespace TideLock
             var ordered = items.Select(a => (a, IsLocked(a.ExePath)))
                                .OrderByDescending(x => x.Item2)
                                .ThenBy(x => x.a.Name, StringComparer.CurrentCultureIgnoreCase);
+            int idx = 0;
+            bool animate = kw.Length == 0;      // 搜索时不重复动画，避免打字抖动
             foreach (var (it, l) in ordered)
             {
                 if (l) locked++;
-                List.Children.Add(MakeCard(it, l));
+                var card = MakeCard(it, l);
+                List.Children.Add(card);
+                if (animate) Motion.Enter(card, Math.Min(idx * 30, 300), 14, durationMs: 240);
+                idx++;
             }
-            if (!_all.Any())
+            if (_scanning && _all.Count == 0)
+            {
+                // 扫描中：轻量加载态（小进度条），不再是"灰色禁用页 + 空白"
+                var loading = new StackPanel { Spacing = 12, Margin = new Thickness(4, 28) };
+                loading.Children.Add(new ProgressBar { IsIndeterminate = true, Width = 220 });
+                loading.Children.Add(new TextBlock { Text = "正在扫描已安装应用…", Classes = { "muted" } });
+                List.Children.Add(loading);
+            }
+            else if (!_all.Any())
+            {
                 List.Children.Add(new TextBlock
                 {
-                    Text = "没有扫描到应用。点「添加 EXE」手动选择任意程序。",
-                    Classes = { "muted" }, Margin = new Thickness(4, 20)
+                    Text = "没有扫描到已安装应用。点「添加文件」可加密任意类型文件（生成 .TideLock）。",
+                    Classes = { "muted" }, Margin = new Thickness(4, 20), TextWrapping = TextWrapping.Wrap
                 });
-            CountText.Text = $"共 {_all.Count} 个应用 · 已上锁 {locked}";
+            }
+            CountText.Text = $"共 {_all.Count} 项 · 已上锁 {locked}";
         }
 
         Border MakeCard(AppItem item, bool locked)
         {
             // 占位图标（应用图标在后台线程提取，不卡 UI）
-            var iconHost = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = _cSecondary, VerticalAlignment = VerticalAlignment.Center };
+            var iconHost = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Background = _cSecondary, VerticalAlignment = VerticalAlignment.Center };
             Image icon = null;
             if (LockEngine.IsExeKind(item.ExePath))
             {
@@ -142,7 +209,12 @@ namespace TideLock
                         // 已上锁：原位是看门程序，用上锁时保存的原图标；否则从 EXE 提取
                         var saved = locked ? _main.Db.Apps.FirstOrDefault(a => a.ExePath.Equals(captured.ExePath, StringComparison.OrdinalIgnoreCase))?.IconPath : null;
                         var bmp = AppScanner.LoadIcon(saved) ?? AppScanner.GetIcon(captured.ExePath, 48);
-                        if (bmp != null) Dispatcher.UIThread.Post(() => { captured.Icon = bmp; icon.Source = bmp; iconHost.Background = null; });
+                        if (bmp != null) Dispatcher.UIThread.Post(() =>
+                        {
+                            captured.Icon = bmp; icon.Source = bmp; iconHost.Background = null;
+                            icon.Opacity = 0;
+                            Motion.Enter(icon, 0, 0, 0.9, 180);   // 图标淡入 + 轻微缩放
+                        });
                     });
                 }
             }
@@ -158,14 +230,20 @@ namespace TideLock
 
             var badge = new Border { Classes = { "badge" } };
             var badgeText = new TextBlock { FontSize = 12, FontWeight = FontWeight.Medium };
-            if (locked) { badge.Background = _cSuccess; badgeText.Text = "已上锁"; badgeText.Foreground = Brushes.White; }
+            if (item.Missing) { badge.Background = _cError; badgeText.Text = "文件缺失"; badgeText.Foreground = Brushes.White; }
+            else if (locked) { badge.Background = _cSuccess; badgeText.Text = "已上锁"; badgeText.Foreground = Brushes.White; }
             else { badge.Background = _cSurfaceVariant; badgeText.Text = "未保护"; badgeText.Foreground = _cOnSurfaceVariant; }
             badge.Child = badgeText;
 
             var btn = new Button { Margin = new Thickness(12, 0, 0, 0) };
-            if (!locked)
+            if (item.Missing)
             {
-                btn.Classes.Add("md3"); btn.Content = "设置密码上锁"; btn.Click += (s, e) => LockFlow(item);
+                btn.Classes.Add("md3"); btn.Classes.Add("text"); btn.Content = "移除记录";
+                btn.Click += async (s, e) => await RemoveEntry(item);
+            }
+            else if (!locked)
+            {
+                btn.Classes.Add("md3"); btn.Content = "设置密码上锁"; btn.Click += async (s, e) => await LockFlow(item);
             }
             else
             {
@@ -181,40 +259,73 @@ namespace TideLock
 
         Window Owner => TopLevel.GetTopLevel(this) as Window ?? App.ActiveWindow;
 
-        // ================= 上锁 =================
-        async void LockFlow(AppItem item)
+        // ================= 上锁（任意文件：加密成 <原名>.TideLock） =================
+        /// <returns>true = 继续处理下一个；false = 用户取消，停止批量</returns>
+        async Task<bool> LockFlow(AppItem item)
         {
             var selfDir = Path.GetDirectoryName(Environment.ProcessPath) ?? "";
             if (selfDir.Length > 0 && item.ExePath.StartsWith(selfDir, StringComparison.OrdinalIgnoreCase))
-            { MsgDialog.Show("不能锁定 TideLock 自身的文件（会导致解锁窗无法启动）。", error: true); return; }
-            if (!LockEngine.IsPEFile(item.ExePath)) { MsgDialog.Show("不是有效的 EXE 文件。", error: true); return; }
+            {
+                MsgDialog.Show("不能锁定 TideLock 自身的文件（会导致解锁窗无法启动）。", error: true);
+                return true;
+            }
+
             var dlg = new PasswordDialog(item.Name, PasswordDialog.Mode.SetLock);
-            if (await dlg.ShowDialog<bool?>(Owner) != true) return;
+            if (!await DialogHost.ShowAsync(dlg, Owner, () => dlg.Ok)) return false;
 
             var path = item.ExePath; var pw = dlg.Password1; var hint = dlg.Hint;
-            var busy = BusyWindow.Show("正在封印 " + item.Name + " …", Owner);
-            string iconPath = null;
+            var busy = BusyWindow.Show("正在加密 " + item.Name, Owner);
+            busy.SetProgress(0);
+            LockEntry entry = null;
+            string err = null;
             try
             {
                 await Task.Run(() =>
                 {
-                    iconPath = LockEngine.IsExeKind(path) ? AppScanner.SaveIcon(item.ExePath, item.Name) : null;   // 上锁前保存原图标（仅 EXE）
+                    string iconPath = LockEngine.IsExeKind(path) ? AppScanner.SaveIcon(path, item.Name) : null;   // 上锁前保存原图标（仅 EXE）
                     LockEngine.LockApp(path, pw, hint, (done, total) => Dispatcher.UIThread.Post(() => busy.UpdateProgress(done, total)));
+                    // 指纹哈希较重，放后台算，UI 线程只做登记
+                    var vault = TideVault.ExistingVault(path);
+                    var st = vault != null ? Integrity.Of(vault) : null;
+                    entry = new LockEntry
+                    {
+                        ExePath = path,
+                        Name = item.Name,
+                        IconPath = iconPath,
+                        Hint = hint,
+                        LockedAt = DateTime.Now.Ticks,
+                        VaultSize = st?.Size ?? 0,
+                        VaultStamp = st?.Stamp ?? 0,
+                        VaultQuick = st?.Quick,
+                        StubHash = LockEngine.StubHashOf(path)
+                    };
                 });
             }
             catch (Exception ex)
             {
-                busy.Close();
-                MsgDialog.Show("上锁失败：" + ex.Message + (File.Exists(path + ".tidevault") && File.Exists(path + ".tidepending") ? "\n检测到残留文件，请在 TideLock 中重试。" : ""), error: true);
                 App.LogError("Lock", ex);
-                Rebuild();
-                return;
+                err = "加密失败：" + ex.Message + (LockEngine.IsLocked(path) ? "\n检测到残留文件，请在 TideLock 中重试。" : "");
             }
-            // 库的修改与保存必须在 UI 线程（其他页面可能在枚历 Apps）
+            finally { busy.Finish(); }
+
+            if (err != null) { MsgDialog.Show(err, error: true); Rebuild(); return true; }
+
             _main.Db.Apps.RemoveAll(a => a.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase));
-            _main.Db.Apps.Add(new LockEntry { ExePath = path, Name = item.Name, IconPath = iconPath, Hint = hint, LockedAt = DateTime.Now.Ticks });
+            _main.Db.Apps.Add(entry);
             _main.SaveDb();
-            busy.Close();
+            TamperGuard.Accept(path);
+            Rebuild();
+            return true;
+        }
+
+        async Task RemoveEntry(AppItem item)
+        {
+            bool? ok = await MsgDialog.AskAsync($"「{item.Name}」的文件已不存在。\n\n只移除这条锁定记录吗？\n（如果封印文件还在，会一并保留在磁盘上不动）",
+                "移除记录", Owner, "移除记录");
+            if (ok != true) return;
+            _main.Db.Apps.RemoveAll(a => a.ExePath.Equals(item.ExePath, StringComparison.OrdinalIgnoreCase));
+            _main.SaveDb();
+            _all.RemoveAll(a => a.ExePath.Equals(item.ExePath, StringComparison.OrdinalIgnoreCase));
             Rebuild();
         }
 
@@ -226,77 +337,75 @@ namespace TideLock
             if (!File.Exists(vault)) { MsgDialog.Show("封印文件不存在。"); return; }
 
             var dlg = new ManageDialog(item.Name, path);
-            if (await dlg.ShowDialog<bool?>(Owner) != true) return;
+            if (!await DialogHost.ShowAsync(dlg, Owner, () => dlg.Action != ManageDialog.Act.None)) return;
 
-            if (dlg.Action == ManageDialog.Act.Remove)
+            try
             {
-                var busy = BusyWindow.Show("正在移除保护…", Owner);
-                await Task.Run(() =>
+                if (dlg.Action == ManageDialog.Act.Remove)
                 {
+                    var busy = BusyWindow.Show("正在移除保护…", Owner);
+                    string err = null;
+                    try { await Task.Run(() => LockEngine.RemoveLock(path, dlg.Password, (d, t) => Dispatcher.UIThread.Post(() => busy.UpdateProgress(d, t)))); }
+                    catch (System.Security.Cryptography.CryptographicException) { err = "密码不正确。"; }
+                    catch (Exception ex) { App.LogError("Remove", ex); err = "失败：" + ex.Message; }
+                    finally { busy.Finish(); }
+
+                    if (err != null) { MsgDialog.Show(err, error: err != "密码不正确。"); return; }
+
+                    var ent = _main.Db.Apps.FirstOrDefault(a => a.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase));
+                    if (ent != null) { AppScanner.DeleteIcon(ent.IconPath); _main.Db.Apps.Remove(ent); }
+                    _main.SaveDb();
+                    Rebuild();
+                }
+                else if (dlg.Action == ManageDialog.Act.ChangePw)
+                {
+                    var np = new PasswordDialog(item.Name, PasswordDialog.Mode.ChangePw);
+                    if (!await DialogHost.ShowAsync(np, Owner, () => np.Ok)) return;
+                    var npw = np.Password1;
+                    var nhint = np.Hint; var keepHint = string.IsNullOrEmpty(nhint) && !np.HintTouched;
+
+                    var busy = BusyWindow.Show("正在更换密码（旧密码解封 → 新密码封印）…", Owner);
+                    string err = null;
+                    try { await Task.Run(() => LockEngine.ChangePassword(path, dlg.Password, npw, nhint, keepHint, (d, t) => Dispatcher.UIThread.Post(() => busy.UpdateProgress(d, t)))); }
+                    catch (System.Security.Cryptography.CryptographicException) { err = "旧密码不正确。"; }
+                    catch (Exception ex) { App.LogError("ChangePw", ex); err = "失败：" + ex.Message; }
+                    finally { busy.Finish(); }
+
+                    if (err != null) { MsgDialog.Show(err, error: err != "旧密码不正确。"); return; }
+
+                    var ent = _main.Db.Apps.FirstOrDefault(a => a.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase));
+                    if (ent != null && !keepHint) { ent.Hint = string.IsNullOrEmpty(nhint) ? null : nhint; _main.SaveDb(); }
+                    TamperGuard.Accept(path);
+                    Rebuild();
+                    MsgDialog.Show("密码已更换。");
+                }
+                else if (dlg.Action == ManageDialog.Act.Run)
+                {
+                    var busy = BusyWindow.Show("解锁并运行…", Owner);
+                    var pw = dlg.Password;
+                    string err = null;
                     try
                     {
-                        LockEngine.RemoveLock(path, dlg.Password);
-                        Dispatcher.UIThread.Post(() =>
-                        {
-                            var ent = _main.Db.Apps.FirstOrDefault(a => a.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase));
-                            if (ent != null) { AppScanner.DeleteIcon(ent.IconPath); _main.Db.Apps.Remove(ent); }
-                            _main.SaveDb();
-                            busy.Close(); Rebuild();
-                        });
-                    }
-                    catch (System.Security.Cryptography.CryptographicException)
-                    { Dispatcher.UIThread.Post(() => { busy.Close(); MsgDialog.Show("密码不正确。"); }); }
-                    catch (Exception ex)
-                    { Dispatcher.UIThread.Post(() => { busy.Close(); MsgDialog.Show("失败：" + ex.Message, error: true); }); }
-                });
-            }
-            else if (dlg.Action == ManageDialog.Act.ChangePw)
-            {
-                var np = new PasswordDialog(item.Name, PasswordDialog.Mode.ChangePw);
-                if (await np.ShowDialog<bool?>(Owner) != true) return;
-                var busy = BusyWindow.Show("正在更换密码（旧密码解封 → 新密码封印）…", Owner);
-                var npw = np.Password1;
-                var nhint = np.Hint; var keepHint = string.IsNullOrEmpty(nhint) && !np.HintTouched;
-                await Task.Run(() =>
-                {
-                    try
-                    {
-                        LockEngine.ChangePassword(path, dlg.Password, npw, nhint, keepHint);
-                        Dispatcher.UIThread.Post(() =>
-                        {
-                            var ent = _main.Db.Apps.FirstOrDefault(a => a.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase));
-                            if (ent != null && !keepHint) { ent.Hint = string.IsNullOrEmpty(nhint) ? null : nhint; _main.SaveDb(); }
-                            busy.Close(); MsgDialog.Show("密码已更换。");
-                        });
-                    }
-                    catch (System.Security.Cryptography.CryptographicException)
-                    { Dispatcher.UIThread.Post(() => { busy.Close(); MsgDialog.Show("旧密码不正确。"); }); }
-                    catch (Exception ex)
-                    { Dispatcher.UIThread.Post(() => { busy.Close(); MsgDialog.Show("失败：" + ex.Message, error: true); }); }
-                });
-            }
-            else if (dlg.Action == ManageDialog.Act.Run)
-            {
-                var busy = BusyWindow.Show("解锁并运行…", Owner);
-                var pw = dlg.Password;
-                await Task.Run(() =>
-                {
-                    try
-                    {
-                        LockEngine.GuardUnlockAndRun(path, pw,
+                        await Task.Run(() => LockEngine.GuardUnlockAndRun(path, pw,
                             s => Dispatcher.UIThread.Post(() =>
                             {
-                                if (s.Contains("正在打开") || s.Contains("正在启动")) { busy.Close(); }   // 已打开，不必一直占着"请稍候"
+                                if (s.Contains("正在打开") || s.Contains("正在启动")) busy.Finish();   // 已打开，不必一直占着"请稍候"
                                 else busy.UpdateStatus(s);
                             }),
-                            (done, total) => Dispatcher.UIThread.Post(() => busy.UpdateProgress(done, total)));
-                        Dispatcher.UIThread.Post(() => { busy.Close(); Rebuild(); });
+                            (done, total) => Dispatcher.UIThread.Post(() => busy.UpdateProgress(done, total))));
+                        TamperGuard.Accept(path);      // 自动重封后的新指纹由标记传递，避免误报篡改
                     }
-                    catch (System.Security.Cryptography.CryptographicException)
-                    { Dispatcher.UIThread.Post(() => { busy.Close(); MsgDialog.Show("密码不正确。"); }); }
-                    catch (Exception ex)
-                    { Dispatcher.UIThread.Post(() => { busy.Close(); MsgDialog.Show("失败：" + ex.Message, error: true); }); }
-                });
+                    catch (System.Security.Cryptography.CryptographicException) { err = "密码不正确。"; }
+                    catch (Exception ex) { App.LogError("Run", ex); err = "失败：" + ex.Message; }
+                    finally { busy.Finish(); }
+                    Rebuild();
+                    if (err != null) MsgDialog.Show(err, error: err != "密码不正确。");
+                }
+            }
+            catch (Exception ex)
+            {
+                App.LogError("UnlockFlow", ex);
+                MsgDialog.Show("操作失败：" + ex.Message, error: true);
             }
         }
     }

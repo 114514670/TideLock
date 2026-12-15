@@ -20,6 +20,12 @@ namespace TideLock
         public string IconPath { get; set; }       // 上锁时保存的原图标（PNG，可空）
         public string Hint { get; set; }            // 应用密码提示（副本，看门读 sidecar）
         public long LockedAt { get; set; }
+
+        // ---- 篡改检测基线（上锁/内部重封时更新）----
+        public long VaultSize { get; set; }
+        public long VaultStamp { get; set; }
+        public string VaultQuick { get; set; }
+        public string StubHash { get; set; }
     }
 
     public class LockDb

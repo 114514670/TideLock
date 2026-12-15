@@ -96,6 +96,7 @@ namespace TideLock
             }
 
             WriteHint(path, hint);
+            Integrity.WriteMarker(vaultPath);     // 记录指纹：供篡改检测与本进程认账
         }
 
         static void TryDeleteVaultQuiet(string vaultPath)
@@ -127,8 +128,8 @@ namespace TideLock
         // 文件: 还原 → 关联程序打开 → 等待其退出 → 重新封印
         public static void GuardUnlockAndRun(string path, string password, Action<string> status, Action<long, long> progress = null)
         {
-            var vaultPath = path + TideVault.VaultExt;
-            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
+            var vaultPath = TideVault.ExistingVault(path);
+            if (vaultPath == null) throw new InvalidOperationException("封印文件不存在");
             var keys = TideCore.LockKeys(password);
 
             bool isExe = IsExeKind(path);
@@ -179,14 +180,72 @@ namespace TideLock
                 }
 
                 proc.WaitForExit();
+                WaitForSameNamedProcesses(path);   // 托盘/单实例类应用：句柄提前退出时继续等真正的进程
+                WaitFileUnlocked(path);            // 等文件句柄释放，避免重封/回填看门时被占用
                 status?.Invoke("查看完毕，正在重新封印…");
                 Reseed(keys, path, vaultPath, progress);
                 if (!isExe) { File.Delete(path); try { File.Delete(pending); } catch { } }   // 普通文件：重新封印后移除原位文件并清标记
             }
             finally
             {
-                try { if (isExe && File.Exists(pending)) { var stub = StubTemplatePath; if (File.Exists(stub)) File.Copy(stub, path, true); File.Delete(pending); } } catch { }
+                if (isExe && File.Exists(pending))
+                {
+                    // 回填看门：重试直到文件句柄释放；失败则保留 pending（TamperGuard 会跳过该条，不会误报篡改）
+                    var stub = StubTemplatePath;
+                    bool ok = false;
+                    for (int i = 0; i < 40 && File.Exists(stub); i++)
+                    {
+                        try { File.Copy(stub, path, true); ok = true; break; }
+                        catch { System.Threading.Thread.Sleep(250); }
+                    }
+                    if (ok) { try { File.Delete(pending); } catch { } }
+                    else App.LogError("ResealStub", new IOException("看门程序回填失败，已保留解锁标记：" + path));
+                }
                 App.RunningGuards--;
+            }
+        }
+
+        /// <summary>等待同名进程全部退出（应用可能先交棒给另一个进程/托盘进程）</summary>
+        static void WaitForSameNamedProcesses(string path)
+        {
+            string name;
+            try { name = Path.GetFileNameWithoutExtension(path); } catch { return; }
+            if (string.IsNullOrEmpty(name)) return;
+            for (int i = 0; i < 43200; i++)          // 最长 6 小时，每 500ms 检查
+            {
+                bool alive = false;
+                try
+                {
+                    foreach (var p in Process.GetProcessesByName(name))
+                    {
+                        try
+                        {
+                            if (string.Equals(p.MainModule?.FileName, path, StringComparison.OrdinalIgnoreCase)) { alive = true; }
+                        }
+                        catch { alive = true; }      // 拿不到路径时保守视为仍在运行
+                        finally { p.Dispose(); }
+                        if (alive) break;
+                    }
+                }
+                catch { }
+                if (!alive) return;
+                System.Threading.Thread.Sleep(500);
+            }
+        }
+
+        /// <summary>等待目标文件不再被独占（进程退出后句柄释放有延迟）</summary>
+        static void WaitFileUnlocked(string path, int timeoutMs = 15000)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                try
+                {
+                    using (var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { return; }
+                }
+                catch (FileNotFoundException) { return; }
+                catch (DirectoryNotFoundException) { return; }
+                catch { System.Threading.Thread.Sleep(200); }
             }
         }
 
@@ -211,41 +270,63 @@ namespace TideLock
         {
             var tmp = vaultPath + ".sealing.tmp";
             TideVault.SealFile(keys, path, tmp, progress);
-            if (File.Exists(vaultPath)) File.Delete(vaultPath);
-            File.Move(tmp, vaultPath);
+            try
+            {
+                if (File.Exists(vaultPath)) File.Replace(tmp, vaultPath, null);   // 原子替换，避免"旧封印已删、新封印没写进去"
+                else File.Move(tmp, vaultPath);
+            }
+            catch (PlatformNotSupportedException) { File.Copy(tmp, vaultPath, true); try { File.Delete(tmp); } catch { } }
+            catch (IOException) { File.Copy(tmp, vaultPath, true); try { File.Delete(tmp); } catch { } }
+            Integrity.WriteMarker(vaultPath);
+        }
+
+        /// <summary>当前文件是否就是看门程序（用于判断"解锁中/真丢失"）</summary>
+        public static bool IsStubAt(string path)
+        {
+            try
+            {
+                var stub = StubTemplatePath;
+                if (!File.Exists(path) || !File.Exists(stub)) return false;
+                return new FileInfo(path).Length == new FileInfo(stub).Length;
+            }
+            catch { return false; }
         }
 
         // ================= 移除锁定（彻底解锁） =================
-        public static void RemoveLock(string path, string password)
+        public static void RemoveLock(string path, string password, Action<long, long> progress = null)
         {
-            var vaultPath = path + TideVault.VaultExt;
-            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
+            var vaultPath = TideVault.ExistingVault(path);
+            if (vaultPath == null) throw new InvalidOperationException("封印文件不存在");
 
             var keys = TideCore.LockKeys(password);
             // 先验证密码（解封前）
             if (!TideVault.TryVerifyFile(keys, vaultPath)) throw new CryptographicException("密码不正确或封印损坏");
 
-            RestoreTo(keys, vaultPath, path, null);
+            RestoreTo(keys, vaultPath, path, progress);
             File.Delete(vaultPath);
+            Integrity.DeleteMarker(vaultPath);
             try { File.Delete(path + PendingExt); } catch { }
             try { File.Delete(path + HintExt); } catch { }
         }
 
         // ================= 更改密码（流式，兼容旧格式并升级为 TLF2） =================
-        public static void ChangePassword(string path, string oldPassword, string newPassword, string newHint, bool keepOldHint)
+        public static void ChangePassword(string path, string oldPassword, string newPassword, string newHint, bool keepOldHint, Action<long, long> progress = null)
         {
-            var vaultPath = path + TideVault.VaultExt;
-            if (!File.Exists(vaultPath)) throw new InvalidOperationException("封印文件不存在");
+            var vaultPath = TideVault.ExistingVault(path);
+            if (vaultPath == null) throw new InvalidOperationException("封印文件不存在");
             var keysOld = TideCore.LockKeys(oldPassword);
             if (!TideVault.TryVerifyFile(keysOld, vaultPath)) throw new CryptographicException("旧密码不正确");
 
             var keysNew = TideCore.LockKeys(newPassword);
             var tmpUnlock = path + ".tideunlock.tmp";
             var tmpVault = vaultPath + ".sealing.tmp";
+            long half = Math.Max(1, TideVault.ReadMeta(vaultPath).OrigLen);
+            Action<long, long> pOpen = progress == null ? null : (d, t) => progress(d, half * 2);
+            Action<long, long> pSeal = progress == null ? null : (d, t) => progress(half + d, half * 2);
             try
             {
-                TideVault.OpenFile(keysOld, vaultPath, tmpUnlock, null);
-                TideVault.SealFile(keysNew, tmpUnlock, tmpVault, null);
+                TideVault.OpenFile(keysOld, vaultPath, tmpUnlock, pOpen);
+                TideVault.SealFile(keysNew, tmpUnlock, tmpVault, pSeal);
                 if (File.Exists(vaultPath)) File.Delete(vaultPath);
                 File.Move(tmpVault, vaultPath);
             }
@@ -254,6 +335,18 @@ namespace TideLock
                 try { if (File.Exists(tmpUnlock)) File.Delete(tmpUnlock); } catch { }
                 try { if (File.Exists(tmpVault)) File.Delete(tmpVault); } catch { }
             }
+            // 旧后缀 .tidevault → 顺手升级为 .TideLock
+            try
+            {
+                var newPath = path + TideVault.VaultExt;
+                if (!vaultPath.Equals(newPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Move(vaultPath, newPath);
+                    vaultPath = newPath;
+                }
+            }
+            catch { }
+            Integrity.WriteMarker(vaultPath);
             if (!keepOldHint) WriteHint(path, newHint);
         }
 
@@ -267,7 +360,7 @@ namespace TideLock
                 try
                 {
                     var pending = path + PendingExt;
-                    if (!File.Exists(pending) || !File.Exists(path + TideVault.VaultExt)) continue;
+                    if (!File.Exists(pending) || TideVault.ExistingVault(path) == null) continue;
                     if (File.Exists(path) && IsExeKind(path))
                     {
                         File.Copy(pending, path, true);
@@ -284,12 +377,13 @@ namespace TideLock
         // ================= 状态检测 =================
         public enum GuardState { Locked, Unprotected, Missing }
 
-        public static bool IsLocked(string path) => File.Exists(path + TideVault.VaultExt);
+        public static bool IsLocked(string path) => TideVault.ExistingVault(path) != null;
+
+        public static string VaultOf(string path) => TideVault.ExistingVault(path);
 
         public static GuardState GetState(string path)
         {
-            var vaultPath = path + TideVault.VaultExt;
-            bool vault = File.Exists(vaultPath);
+            bool vault = TideVault.ExistingVault(path) != null;
             bool present = File.Exists(path);
             bool isExe = IsExeKind(path);
 
@@ -306,6 +400,26 @@ namespace TideLock
                 return GuardState.Unprotected;                    // 异常：文件与封印并存
             }
             return GuardState.Missing;
+        }
+
+        /// <summary>看门程序指纹（只对 EXE 锁定项有意义）</summary>
+        public static string StubHashOf(string path)
+        {
+            try { return File.Exists(path) && IsExeKind(path) ? Integrity.HashFile(path) : null; }
+            catch { return null; }
+        }
+
+        /// <summary>把看门程序放回原位（被替换/删除时用模板覆盖）</summary>
+        public static bool RestoreStub(string path)
+        {
+            try
+            {
+                var stub = StubTemplatePath;
+                if (!File.Exists(stub)) return false;
+                File.Copy(stub, path, true);
+                return true;
+            }
+            catch { return false; }
         }
     }
 }

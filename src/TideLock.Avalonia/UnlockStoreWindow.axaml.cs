@@ -11,7 +11,7 @@ namespace TideLock
         public string MasterPassword;
         public bool Success;
 
-        public UnlockStoreWindow() { InitializeComponent(); }
+        public UnlockStoreWindow() { InitializeComponent(); Opened += (_, _) => Pw.Focus(); }
 
         async void OnEnter(object s, KeyEventArgs e)
         {
@@ -22,20 +22,24 @@ namespace TideLock
 
         async Task VerifyAsync()
         {
+            if (!IsVisible) return;
             var pw = Pw.Text ?? "";
             if (pw.Length == 0) { Pw.Focus(); return; }
-            IsEnabled = false;
+
+            var busy = BusyWindow.Show("正在校验主密码…", this);
+            busy.SetDetail("潮汐密钥派生 600,000 轮");
             LockDb db = null;
+            string fatal = null;
             try { db = await Task.Run(() => LockStore.Open(pw)); }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) { App.LogError("UnlockStore", ex); fatal = ex.Message; }
+            finally { busy.Finish(); }
+
+            if (fatal != null)
             {
-                IsEnabled = true;
-                Err.Text = ex.Message + "\n请把数据目录里的 error.log 和 store.tide 发给开发者。";
-                App.LogError("UnlockStore", ex);
+                Err.Text = fatal + "\n请把数据目录里的 error.log 和 store.tide 发给开发者。";
                 Err.IsVisible = true;
                 return;
             }
-            IsEnabled = true;
             if (db == null)
             {
                 Err.IsVisible = true;

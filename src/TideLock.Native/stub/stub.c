@@ -64,16 +64,21 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show)
     DWORD n = GetModuleFileNameW(NULL, self, MAX_PATH * 2);
     if (n == 0 || n >= MAX_PATH * 2) return 1;
 
-    /* 封印存在性快查（仅给错误提示用，验证在 TideLock） */
+    /* 封印存在性快查（.TideLock 新版，兼容旧 .tidevault；真实验证在 TideLock） */
     WCHAR vault[MAX_PATH * 2 + 32];
-    _snwprintf(vault, sizeof(vault) / sizeof(WCHAR), L"%s.tidevault", self);
-    DWORD attr = GetFileAttributesW(vault);
-    if (attr == INVALID_FILE_ATTRIBUTES)
+    BOOL hasVault = FALSE;
+    static const WCHAR *exts[] = { L".TideLock", L".tidevault" };
+    for (int i = 0; i < 2 && !hasVault; i++)
+    {
+        _snwprintf(vault, sizeof(vault) / sizeof(WCHAR), L"%s%s", self, exts[i]);
+        if (GetFileAttributesW(vault) != INVALID_FILE_ATTRIBUTES) hasVault = TRUE;
+    }
+    if (!hasVault)
     {
         MessageBoxW(NULL,
-            L"找不到封印文件（.tidevault）。\n"
+            L"找不到封印文件（.TideLock）。\n"
             L"该看门程序可能被移动，或封印被删除。\n\n"
-            L"请通过 TideLock 主程序处理。",
+            L"请打开 TideLock 主程序检查这一项。",
             L"TideLock 看门", MB_ICONWARNING | MB_OK);
         return 2;
     }

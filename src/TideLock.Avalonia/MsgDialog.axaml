@@ -2,13 +2,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="TideLock.MsgDialog"
         Title="TideLock" Width="400" SizeToContent="Height"
-        CanResize="False" ShowInTaskbar="False"
+        CanResize="False" ShowInTaskbar="False" Topmost="True"
         WindowStartupLocation="CenterOwner"
         SystemDecorations="None" TransparencyLevelHint="Transparent"
-        Background="Transparent">
+        Background="Transparent" KeyDown="OnKey">
     <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
             BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
-            Padding="24,22">
+            Padding="24,22" PointerPressed="OnDrag">
         <StackPanel Spacing="16">
             <TextBlock x:Name="TitleText" Classes="title" TextWrapping="Wrap"/>
             <TextBlock x:Name="BodyText" Classes="body" TextWrapping="Wrap"

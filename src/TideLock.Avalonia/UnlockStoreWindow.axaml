@@ -3,7 +3,7 @@
         x:Class="TideLock.UnlockStoreWindow"
         Title="TideLock" Icon="/icon.ico"
         Width="420" SizeToContent="Height"
-        WindowStartupLocation="CenterScreen" CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterScreen" CanResize="False" ShowInTaskbar="False" Topmost="True"
         SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent">
     <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
             BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"

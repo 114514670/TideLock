@@ -16,6 +16,7 @@ namespace TideLock
         public MainWindow(string masterPassword)
         {
             InitializeComponent();
+            MdTitleBar.Attach(this, TitleBar, showMinMax: true);   // 自定义标题栏；失败自动回退
             MasterPassword = masterPassword;
             Db = LockStore.Open(masterPassword) ?? new LockDb();
             _appsPage = new AppsPage(this);
@@ -52,12 +53,18 @@ namespace TideLock
         void OnNav(object s, SelectionChangedEventArgs e)
         {
             if (ContentHost == null) return;
+            Control page = null;
             switch (Nav.SelectedIndex)
             {
-                case 0: ContentHost.Content = _appsPage; break;
-                case 1: ContentHost.Content = new SettingsPage(this); break;
-                case 2: ContentHost.Content = new AboutPage(); break;
+                case 0: page = _appsPage; break;
+                case 1: page = new SettingsPage(this); break;
+                case 2: page = new AboutPage(); break;
             }
+            if (page == null) return;
+            ContentHost.Content = page;
+            Motion.Enter(page, 0, fromY: 10, durationMs: 220);   // 页面切换：淡入 + 上滑
+            // 切回"保护"页也重新播放列表逐行展开（页面实例复用，Loaded 不会再触发）
+            if (page == _appsPage) Avalonia.Threading.Dispatcher.UIThread.Post(() => _appsPage.PlayEnter());
         }
     }
 }

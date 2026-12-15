@@ -392,7 +392,7 @@ namespace TideLock
             }
             catch { }
         }
-        public const string Version = "4.0.0";
+        public const string Version = "4.1.0";
 
         void InstallGlobalErrorHandlers()
         {
@@ -400,6 +400,7 @@ namespace TideLock
             {
                 LogError("UI", ev.Exception);
                 ev.Handled = true;   // 不闪退：记录并提示，程序继续运行
+                RecoverUi();
                 try { MsgDialog.Show(ev.Exception.Message + "\n\n详细信息已记录到 error.log", "TideLock 出了点问题", error: true); }
                 catch { }
             };
@@ -409,6 +410,21 @@ namespace TideLock
             { LogError("Task", ev.Exception); ev.SetObserved(); };
         }
 
+        /// <summary>异常兜底：把可能被意外禁用的窗口重新启用，避免界面"卡死"</summary>
+        public static void RecoverUi()
+        {
+            try
+            {
+                var d = Lifetime;
+                if (d == null) return;
+                foreach (var w in d.Windows)
+                {
+                    try { if (!w.IsEnabled) w.IsEnabled = true; } catch { }
+                }
+            }
+            catch { }
+        }
+
         public void OpenMain(string masterPw)
         {
             MasterPassword = masterPw;
@@ -416,6 +432,7 @@ namespace TideLock
             if (MainWin == null) MainWin = new MainWindow(masterPw);
             MainWin.Show();
             MainWin.Activate();
+            TamperGuard.Start(this, MainWin.Db, masterPw);   // 封印/看门篡改检测（4 秒一轮）
         }
 
         public void ShowMainOrUnlock()
@@ -433,6 +450,7 @@ namespace TideLock
                     "退出 TideLock", App.ActiveWindow, "仍要退出");
                 if (ok != true) return;
             }
+            TamperGuard.Stop();
             Native.RemoveTrayAndHost();
             Lifetime?.Shutdown();
         }
