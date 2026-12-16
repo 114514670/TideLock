@@ -18,6 +18,7 @@ namespace TideLock
         {
             InitializeComponent();
             _mode = mode;
+            PasswordReveal.Attach(Pw1); PasswordReveal.Attach(Pw2);
 
             if (mode == Mode.Verify)
             {

@@ -14,7 +14,7 @@
             </Grid>
         </Button>
         <TextBlock Text="TideLock" FontSize="32" FontWeight="Medium" HorizontalAlignment="Center" Foreground="{DynamicResource Brush.OnSurface}"/>
-        <TextBlock Text="潮汐应用锁 · v4.1（任意文件 · 无大小限制）" Classes="muted" HorizontalAlignment="Center"/>
+        <TextBlock x:Name="VersionText" Text="潮汐应用锁" Classes="muted" HorizontalAlignment="Center"/>
         <TextBlock Classes="body" TextWrapping="Wrap" TextAlignment="Center"
                    Text="原 EXE 本体被完整加密为 .tidevault 封印，双击时弹出解锁窗，输对密码自动还原启动，退出后自动重新上锁。全程离线，无账号，无后门。"/>
         <Border Classes="tonal" Margin="0,12,0,0" HorizontalAlignment="Stretch">

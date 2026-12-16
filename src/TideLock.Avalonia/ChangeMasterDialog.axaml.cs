@@ -16,6 +16,7 @@ namespace TideLock
         {
             InitializeComponent();
             _main = main;
+            PasswordReveal.Attach(PwOld); PasswordReveal.Attach(Pw1); PasswordReveal.Attach(Pw2);
             Opened += (_, _) => PwOld.Focus();
         }
 

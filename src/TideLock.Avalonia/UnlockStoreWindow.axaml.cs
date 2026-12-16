@@ -11,7 +11,7 @@ namespace TideLock
         public string MasterPassword;
         public bool Success;
 
-        public UnlockStoreWindow() { InitializeComponent(); Opened += (_, _) => Pw.Focus(); }
+        public UnlockStoreWindow() { InitializeComponent(); PasswordReveal.Attach(Pw); Opened += (_, _) => Pw.Focus(); }
 
         async void OnEnter(object s, KeyEventArgs e)
         {

@@ -141,7 +141,10 @@ namespace TideLock
             List.Children.Clear();
             var kw = Search?.Text?.Trim() ?? "";
             IEnumerable<AppItem> items = _all;
-            if (kw.Length > 0) items = items.Where(a => a.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0);
+            if (kw.Length > 0)
+                items = items.Where(a =>
+                    (a.Name?.IndexOf(kw, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0 ||
+                    (a.ExePath?.IndexOf(kw, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0);   // 名称或路径均可搜索
             int locked = 0;
             // 已上锁的排前面，其余按名称
             var ordered = items.Select(a => (a, IsLocked(a.ExePath)))

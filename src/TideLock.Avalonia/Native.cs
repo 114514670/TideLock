@@ -126,6 +126,8 @@ namespace TideLock
         static NOTIFYICONDATA _nid;
         static bool _trayOn;
 
+        static IntPtr _trayIcon;   // 托盘图标句柄，退出时销毁
+
         public static void InitHostAndTray(App app)
         {
             if (!IsWin) return;
@@ -143,12 +145,13 @@ namespace TideLock
                 _hostHwnd = CreateWindowExW(0, GuardHostClass, "", 0x80000000, 0, 0, 0, 0,
                     IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
 
+                _trayIcon = GetSelfIcon();
                 _nid = new NOTIFYICONDATA
                 {
                     hWnd = _hostHwnd, uID = 1,
                     uFlags = NIF_MESSAGE | NIF_TIP,
                     uCallbackMessage = (uint)WM_TRAYICON,
-                    hIcon = GetSelfIcon(),
+                    hIcon = _trayIcon,
                     szTip = "TideLock · 左键打开 · 右键退出"
                 };
                 if (_nid.hIcon != IntPtr.Zero) _nid.uFlags |= NIF_ICON;
@@ -164,6 +167,7 @@ namespace TideLock
             {
                 if (_trayOn) Shell_NotifyIconW(NIM_DELETE, _nid);
                 if (_hostHwnd != IntPtr.Zero) DestroyWindow(_hostHwnd);
+                if (_trayIcon != IntPtr.Zero) { DestroyIcon(_trayIcon); _trayIcon = IntPtr.Zero; }
             }
             catch { }
             _trayOn = false; _hostHwnd = IntPtr.Zero;
@@ -188,7 +192,12 @@ namespace TideLock
             {
                 var large = new IntPtr[1]; var small = new IntPtr[1];
                 if (ExtractIconExW(Environment.ProcessPath ?? "", 0, large, small, 1) > 0)
-                    return small[0] != IntPtr.Zero ? small[0] : large[0];
+                {
+                    var picked = small[0] != IntPtr.Zero ? small[0] : large[0];
+                    var unused = small[0] != IntPtr.Zero ? large[0] : small[0];
+                    if (unused != IntPtr.Zero) DestroyIcon(unused);   // 另一个句柄不能泄漏
+                    return picked;
+                }
             }
             catch { }
             return IntPtr.Zero;

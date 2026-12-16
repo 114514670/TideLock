@@ -35,6 +35,8 @@ namespace TideLock
 
         protected override void OnClosing(WindowClosingEventArgs e)
         {
+            // 真正退出流程（托盘右键退出）已设 Exiting：直接放行，不再驻留后台
+            if (App.Exiting) { base.OnClosing(e); return; }
             // ✕ = 驻留后台（托盘左键打开 / 右键退出）
             if (!App.TrayMode || IsVisible)
             {

@@ -74,8 +74,10 @@ namespace TideLock
             {
                 var tmp = path + ".tmp";
                 File.WriteAllBytes(tmp, data);
-                if (File.Exists(path)) File.Delete(path);
-                File.Move(tmp, path);
+                // 覆盖式原子移动：避免「先删后移」中途失败导致数据库丢失。
+                // File.Move(src,dst,overwrite) 在 .NET Core 3.0+ 为单次原子系统调用。
+                try { File.Move(tmp, path, true); }
+                catch (PlatformNotSupportedException) { File.Copy(tmp, path, true); File.Delete(tmp); }
             }
         }
 

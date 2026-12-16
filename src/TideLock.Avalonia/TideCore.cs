@@ -137,9 +137,13 @@ namespace TideLock
         // 每次开锁现算（600k 轮约 0.5s）；与站点固定盐同构，密码即口令
         public static TideKeys LockKeys(string password)
         {
-            // 密钥派生缓存：同一密码只算一次（600k 轮 ~0.5s），进程内复用；上限 64 条防爆内存
+            // 密钥派生缓存：同一密码只算一次（600k 轮 ~0.5s），进程内复用；上限 64 条防爆内存。
+            // 关键：缓存键用密码的 SHA-256 摘要，绝不把明文密码作为字典键常驻内存
+            //（否则内存转储可直接读到主密码/应用密码，与"密码零存储"的承诺相悖）。
             if (_keyCache.Count > 64) _keyCache.Clear();
-            return _keyCache.GetOrAdd(password, p => SubKeys(p, SiteSalt));
+            var cacheKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password ?? "")));
+            var capturedPassword = password ?? "";
+            return _keyCache.GetOrAdd(cacheKey, _ => SubKeys(capturedPassword, SiteSalt));
         }
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TideKeys> _keyCache = new();
         public static int CachedKeyCount => _keyCache.Count;

@@ -26,6 +26,17 @@ namespace TideLock
             public bool VaultMissing;
         }
 
+        // 后台检查只"收集"基线更新，不直接改 LockEntry（跨线程改对象会与 UI 的保存竞争）。
+        // 回到 UI 线程后再按 ExePath 匹配应用。
+        sealed class BaselineUpdate
+        {
+            public string ExePath;
+            public long Size;
+            public long Stamp;
+            public string Quick;
+            public string StubHash;
+        }
+
         static App _app;
         static LockDb _db;
         static DispatcherTimer _timer;
@@ -71,7 +82,8 @@ namespace TideLock
             Task.Run(() =>
             {
                 var issues = new List<Issue>();
-                bool dirty = false;
+                var updates = new List<BaselineUpdate>();
+                var acceptedPaths = new List<string>();
                 foreach (var e in entries)
                 {
                     try
@@ -89,35 +101,25 @@ namespace TideLock
                         var st = Integrity.Of(vault);
                         if (st == null) continue;
 
-                        // TideLock 自己刚重封
-                        if (Integrity.ConsumeMarker(vault, st))
-                        {
-                            e.VaultSize = st.Size; e.VaultStamp = st.Stamp; e.VaultQuick = st.Quick;
-                            e.StubHash = LockEngine.StubHashOf(e.ExePath) ?? e.StubHash;
-                            dirty = true; _acked.Remove(e.ExePath);
-                            continue;
-                        }
+                        var sh = LockEngine.StubHashOf(e.ExePath) ?? e.StubHash;
 
-                        // 首次运行（升级上来的老记录）：直接建立基线
-                        if (string.IsNullOrEmpty(e.VaultQuick))
+                        // TideLock 自己刚重封 / 首次运行（升级上来的老记录）：建立基线
+                        if (Integrity.ConsumeMarker(vault, st) || string.IsNullOrEmpty(e.VaultQuick))
                         {
-                            e.VaultSize = st.Size; e.VaultStamp = st.Stamp; e.VaultQuick = st.Quick;
-                            e.StubHash = LockEngine.StubHashOf(e.ExePath) ?? e.StubHash;
-                            dirty = true;
+                            updates.Add(new BaselineUpdate { ExePath = e.ExePath, Size = st.Size, Stamp = st.Stamp, Quick = st.Quick, StubHash = sh });
+                            acceptedPaths.Add(e.ExePath);
                             continue;
                         }
 
                         bool vaultChanged = st.Size != e.VaultSize || st.Quick != e.VaultQuick;
                         bool stubBad = false;
                         if (LockEngine.IsExeKind(e.ExePath) && !string.IsNullOrEmpty(e.StubHash))
-                        {
-                            var sh = LockEngine.StubHashOf(e.ExePath);
                             stubBad = sh == null || !sh.Equals(e.StubHash, StringComparison.OrdinalIgnoreCase);
-                        }
 
                         if (vaultChanged || stubBad)
                             issues.Add(new Issue { Entry = e, Stamp = st, Vault = vault, StubBad = stubBad });
-                        else if (st.Stamp != e.VaultStamp) { e.VaultStamp = st.Stamp; dirty = true; }
+                        else if (st.Stamp != e.VaultStamp)
+                            updates.Add(new BaselineUpdate { ExePath = e.ExePath, Size = e.VaultSize, Stamp = st.Stamp, Quick = e.VaultQuick, StubHash = sh });
                     }
                     catch { }
                 }
@@ -125,6 +127,19 @@ namespace TideLock
                 Dispatcher.UIThread.Post(() =>
                 {
                     _busy = false;
+                    bool dirty = false;
+                    // 在 UI 线程应用更新，且只更新仍在数据库中的条目（用户可能刚移除）
+                    if (_db != null)
+                    {
+                        foreach (var u in updates)
+                        {
+                            var e = _db.Apps.FirstOrDefault(a => string.Equals(a.ExePath, u.ExePath, StringComparison.OrdinalIgnoreCase));
+                            if (e == null) continue;
+                            e.VaultSize = u.Size; e.VaultStamp = u.Stamp; e.VaultQuick = u.Quick; e.StubHash = u.StubHash;
+                            dirty = true;
+                        }
+                        foreach (var p in acceptedPaths) _acked.Remove(p);
+                    }
                     if (dirty) { try { App.MainWin?.SaveDb(); } catch { } }
                     if (issues.Count > 0) _ = HandleIssues(issues);
                 });

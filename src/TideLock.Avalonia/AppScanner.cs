@@ -110,28 +110,31 @@ namespace TideLock
         {
             if (!OperatingSystem.IsWindows()) return null;
             IntPtr hIcon = IntPtr.Zero;
+            IntPtr unusedIcon = IntPtr.Zero;
+            IntPtr buf = IntPtr.Zero;
+            bool gotInfo = false;
+            ICONINFO ii = default;
             try
             {
                 if (!File.Exists(exePath)) return null;
                 var large = new IntPtr[1]; var small = new IntPtr[1];
                 if (ExtractIconExW(exePath, 0, large, small, 1) > 0)
+                {
                     hIcon = large[0] != IntPtr.Zero ? large[0] : small[0];
+                    unusedIcon = large[0] != IntPtr.Zero ? small[0] : large[0];   // 另一个句柄不能泄漏
+                }
                 if (hIcon == IntPtr.Zero) return null;
 
-                if (!GetIconInfo(hIcon, out var ii)) { DestroyIcon(hIcon); return null; }
-                void FreeGdi()
-                {
-                    if (ii.hbmColor != IntPtr.Zero) DeleteObject(ii.hbmColor);
-                    if (ii.hbmMask != IntPtr.Zero) DeleteObject(ii.hbmMask);
-                }
+                if (!GetIconInfo(hIcon, out ii)) return null;
+                gotInfo = true;
                 int w = 0, h = 0;
                 if (ii.hbmColor != IntPtr.Zero)
                 {
                     var bm = new BITMAP();
-                    if (GetObjectW(ii.hbmColor, Marshal.SizeOf<BITMAP>(), ref bm) == 0) { FreeGdi(); DestroyIcon(hIcon); return null; }
+                    if (GetObjectW(ii.hbmColor, Marshal.SizeOf<BITMAP>(), ref bm) == 0) return null;
                     w = bm.bmWidth; h = bm.bmHeight;
                 }
-                if (w <= 0 || h <= 0 || w > 512 || h > 512) { FreeGdi(); DestroyIcon(hIcon); return null; }
+                if (w <= 0 || h <= 0 || w > 512 || h > 512) return null;
 
                 var bi = new BITMAPINFOHEADER
                 {
@@ -140,11 +143,11 @@ namespace TideLock
                     biPlanes = 1, biBitCount = 32, biCompression = 0
                 };
                 int stride = w * 4;
-                var buf = Marshal.AllocHGlobal(stride * h);
+                buf = Marshal.AllocHGlobal(stride * h);
                 var hdc = CreateCompatibleDC(IntPtr.Zero);
                 int got = GetDIBits(hdc, ii.hbmColor, 0, (uint)h, buf, ref bi, 0);
                 DeleteDC(hdc);
-                if (got == 0) { Marshal.FreeHGlobal(buf); FreeGdi(); DestroyIcon(hIcon); return null; }
+                if (got == 0) return null;
 
                 var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
                 using (var l = wb.Lock())
@@ -165,13 +168,21 @@ namespace TideLock
                         }
                     }
                 }
-                Marshal.FreeHGlobal(buf);
-                FreeGdi();
-                DestroyIcon(hIcon);
                 return wb;
             }
             catch { return null; }
-            finally { if (hIcon != IntPtr.Zero) DestroyIcon(hIcon); }
+            finally
+            {
+                // 所有 GDI 资源在此统一释放且各一次，杜绝双重销毁与句柄泄漏。
+                if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf);
+                if (gotInfo)
+                {
+                    if (ii.hbmColor != IntPtr.Zero) DeleteObject(ii.hbmColor);
+                    if (ii.hbmMask != IntPtr.Zero) DeleteObject(ii.hbmMask);
+                }
+                if (hIcon != IntPtr.Zero) DestroyIcon(hIcon);
+                if (unusedIcon != IntPtr.Zero) DestroyIcon(unusedIcon);
+            }
         }
 
         // ---------- 扫描：直接读系统「已安装应用」 ----------

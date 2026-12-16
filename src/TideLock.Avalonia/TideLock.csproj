@@ -7,7 +7,7 @@
     <AssemblyName>TideLock</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>icon.ico</ApplicationIcon>
-    <Version>4.1.0</Version>
+    <Version>4.2.0</Version>
     <RootNamespace>TideLock</RootNamespace>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
@@ -17,6 +17,8 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.6" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.6" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.6" />
+    <!-- 显式提升到安全补丁版，修复 NU1903 / GHSA-xrw6-gwf8-vvr9（Avalonia 11.3.6 传递依赖锁在 0.21.2） -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="app.manifest;icon.ico;brand.png" />

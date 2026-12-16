@@ -7,9 +7,15 @@
    - 自动检测系统：Win7/8/8.1 → net6；Win10/11 → net10
    - 用户级安装（HKCU，无需管理员）；--uninstall 卸载
    ============================================================ */
+#ifndef UNICODE
 #define UNICODE
+#endif
+#ifndef _UNICODE
 #define _UNICODE
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #include <shlobj.h>
 #include <shellapi.h>
@@ -45,8 +51,8 @@
 #define RX (W_MAIN - 40)
 #define TRAILER_MAGIC "TLPK1"
 #define TRAILER_SIZE 13
-#define VER_TEXT "v4.1"
-#define APP_VER   "4.1.0"
+#define VER_TEXT "v4.2"
+#define APP_VER   "4.2.0"
 
 enum { PAGE_WELCOME, PAGE_PROGRESS, PAGE_DONE,
        PAGE_U_CONFIRM, PAGE_U_DONE };
@@ -860,7 +866,7 @@ static void PaintPage(HDC dc, int cw, int ch)
     case PAGE_WELCOME:
     {
         Txt(dc, CX, 30, L"安装 TideLock", g_fH1, COL_ON_SURF);
-        Txt(dc, CX, 76, L"潮汐算法 V3 · 双重 AES-256-GCM · PBKDF2 600,000 轮 · 全程离线", g_fBody, COL_ON_SURF_VAR);
+        Txt(dc, CX, 76, L"潮汐算法 V4 · 双重 AES-256-GCM · PBKDF2 600,000 轮 · 任意文件无大小限制 · 全程离线", g_fBody, COL_ON_SURF_VAR);
 
         /* Hero */
         Card(dc, CX, 106, RX, 204, COL_CARD);

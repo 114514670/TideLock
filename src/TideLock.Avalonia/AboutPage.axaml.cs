@@ -15,6 +15,7 @@ namespace TideLock
         public AboutPage()
         {
             InitializeComponent();
+            VersionText.Text = $"潮汐应用锁 · v{App.Version}（任意文件 · 无大小限制）";
             Glow.Transitions = Fade;
             Loaded += (_, _) => Motion.Cascade(RootPanel);   // 每次进入"关于"：区块自上而下展开
         }

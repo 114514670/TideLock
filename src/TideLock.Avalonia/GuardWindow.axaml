@@ -7,7 +7,7 @@
         SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" Focusable="True"
         KeyDown="OnKey">
-    <Border Background="{DynamicResource Brush.Surface}" CornerRadius="28"
+    <Border x:Name="Card" Background="{DynamicResource Brush.Surface}" CornerRadius="28"
             BorderBrush="{DynamicResource Brush.OutlineVariant}" BorderThickness="1"
             Padding="22,10,22,20" PointerPressed="OnCardPressed">
         <StackPanel Spacing="0">

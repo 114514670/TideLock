@@ -235,8 +235,9 @@ namespace TideLock
             GhashUpdate(ref y0, ref y1, ciphertext);
 
             Span<byte> lens = stackalloc byte[16];
-            WriteBE(lens, 0, (uint)((long)aad.Length * 8 >> 32)); WriteBE(lens, 4, (uint)(aad.Length * 8));
-            WriteBE(lens, 8, (uint)((long)ciphertext.Length * 8 >> 32)); WriteBE(lens, 12, (uint)(ciphertext.Length * 8));
+            long aadBits = (long)aad.Length * 8, ctBits = (long)ciphertext.Length * 8;   // 必须 long：长度≥2^28 时 int*8 会溢出
+            WriteBE(lens, 0, (uint)(aadBits >> 32)); WriteBE(lens, 4, (uint)aadBits);
+            WriteBE(lens, 8, (uint)(ctBits >> 32)); WriteBE(lens, 12, (uint)ctBits);
             GhashMult(ref y0, ref y1, lens);
 
             Span<byte> s = stackalloc byte[16]; Span<byte> ej0 = stackalloc byte[16];
@@ -253,8 +254,9 @@ namespace TideLock
             GhashUpdate(ref y0, ref y1, aad);
             GhashUpdate(ref y0, ref y1, ciphertext);
             Span<byte> lens = stackalloc byte[16];
-            WriteBE(lens, 0, (uint)((long)aad.Length * 8 >> 32)); WriteBE(lens, 4, (uint)(aad.Length * 8));
-            WriteBE(lens, 8, (uint)((long)ciphertext.Length * 8 >> 32)); WriteBE(lens, 12, (uint)(ciphertext.Length * 8));
+            long aadBits = (long)aad.Length * 8, ctBits = (long)ciphertext.Length * 8;   // 必须 long：长度≥2^28 时 int*8 会溢出
+            WriteBE(lens, 0, (uint)(aadBits >> 32)); WriteBE(lens, 4, (uint)aadBits);
+            WriteBE(lens, 8, (uint)(ctBits >> 32)); WriteBE(lens, 12, (uint)ctBits);
             GhashMult(ref y0, ref y1, lens);
             Span<byte> s = stackalloc byte[16]; Span<byte> ej0 = stackalloc byte[16]; Span<byte> j0 = stackalloc byte[16];
             iv.CopyTo(j0); j0[15] = 1;

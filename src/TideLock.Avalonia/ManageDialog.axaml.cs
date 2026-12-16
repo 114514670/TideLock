@@ -19,6 +19,7 @@ namespace TideLock
         public ManageDialog(string name, string path)
         {
             InitializeComponent();
+            PasswordReveal.Attach(Pw);
             AppName.Text = name;
             _vault = path + TideVault.VaultExt;
             PathText.Text = path;

@@ -5,6 +5,36 @@
         <StackPanel x:Name="RootPanel" Margin="28,22,24,16" Spacing="0">
             <TextBlock Text="设置" Classes="h1" Margin="0,0,0,16"/>
 
+            <!-- 外观主题 -->
+            <Border Classes="card" Margin="0,0,0,12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="4" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock Text="外观主题" Classes="title"/>
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="跟随系统自动切换，或固定为浅色 / 深色。"/>
+                    </StackPanel>
+                    <ComboBox Grid.Column="1" x:Name="ThemeCombo" VerticalAlignment="Center"
+                              SelectionChanged="OnThemeChanged">
+                        <ComboBoxItem Content="跟随系统" Tag="System"/>
+                        <ComboBoxItem Content="浅色" Tag="Light"/>
+                        <ComboBoxItem Content="深色" Tag="Dark"/>
+                    </ComboBox>
+                </Grid>
+            </Border>
+
+            <!-- 安全体检 -->
+            <Border Classes="card" Margin="0,0,0,12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="4" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock Text="安全体检" Classes="title"/>
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="一次性校验所有封印与看门程序是否完好，给出完整报告（无需输入密码）。"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="md3 tonal" Content="开始体检" Click="OnSecurityAudit"
+                            VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
             <!-- 开机自启 -->
             <Border Classes="card" Margin="0,0,0,12">
                 <Grid ColumnDefinitions="*,Auto">

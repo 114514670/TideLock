@@ -57,7 +57,7 @@ windres src\TideLock.Native\stub\stub.rc -O coff -o src\TideLock.Native\stub\stu
 gcc -municode -mwindows -O2 -s -static -o dist\stub_template.exe src\TideLock.Native\stub\stub.c src\TideLock.Native\stub\stub.res.o
 
 # 3. 组装单文件安装包
-python build_package.py --base-payload payload.zip --out "潮汐应用锁安装程序 v4.1.0.exe"
+python build_package.py --base-payload payload.zip --out "潮汐应用锁安装程序 v4.2.0.exe"
 ```
 
 ## 📁 目录结构

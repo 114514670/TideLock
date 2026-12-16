@@ -26,7 +26,8 @@ namespace TideLock
         readonly List<Border> _dots = new List<Border>();
         double _pitch = 20;          // 圆点间距（长密码自动压缩）
         bool _busy, _working;
-        int _fails;
+        // 进程级失败计数：关闭窗口重开不会清零，避免暴力破解者靠反复开关窗口绕过限流。
+        static int _fails;
         bool _closed;
 
         DispatcherTimer _closeTimer;     // 3 秒强制关窗
@@ -39,7 +40,9 @@ namespace TideLock
         {
             InitializeComponent();
             _exePath = exePath;
-            _vault = exePath + TideVault.VaultExt;
+            // 兼容旧版 .tidevault 封印：旧封印没有 .TideLock 文件，
+            // 若硬编码新后缀会导致「封印存在但密码永远验证失败」。
+            _vault = TideVault.ExistingVault(exePath) ?? (exePath + TideVault.VaultExt);
             _filled = (IBrush)Application.Current.FindResource("Brush.Primary");
             _outline = (IBrush)Application.Current.FindResource("Brush.Outline");
 
@@ -123,6 +126,7 @@ namespace TideLock
                 int wait = _fails >= 15 ? 15000 : _fails >= 10 ? 6000 : 2500;
                 SetStatus("尝试次数过多，请稍候…");
                 await Task.Delay(wait);
+                if (_closed) return;                 // 等待期间用户已关窗，别再碰控件
                 _busy = false;
                 UnlockBtn.IsEnabled = true;
                 SetStatus("可以重新输入密码了");
@@ -134,6 +138,7 @@ namespace TideLock
             bool ok;
             try { ok = await Task.Run(() => TideVault.TryVerifyFile(TideCore.LockKeys(pw), _vault)); }
             catch (Exception ex) { App.LogError("GuardVerify", ex); ok = false; }
+            if (_closed) return;                     // 校验期间用户已关窗
             if (!ok) { FailWrong(); return; }
 
             // 密码正确：圆点淡出 → 密码区循环显示不确定进度条；3 秒兜底关窗
@@ -143,6 +148,7 @@ namespace TideLock
             HideDots();
             StartIndeterminate();
             ArmCloseTimer();
+            _fails = 0;   // 验证成功：清除进程级失败计数
 
             var path = _exePath;
             _ = Task.Run(() =>
@@ -253,6 +259,7 @@ namespace TideLock
             SetStatus(_fails >= 5
                 ? $"密码不正确（已失败 {_fails} 次，再次尝试需等待）"
                 : "密码不正确", error: true);
+            Motion.Shake(Card);                 // 错误抖动反馈
             Input.Text = "";        // TextChanged → 所有槽位变空心框
             Input.Focus();
         }

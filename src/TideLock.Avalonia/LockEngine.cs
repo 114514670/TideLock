@@ -46,6 +46,9 @@ namespace TideLock
         {
             if (!File.Exists(path)) throw new InvalidOperationException("文件不存在");
             if (IsLocked(path)) throw new InvalidOperationException("该文件已处于锁定状态");
+            // 空文件封印后无法用任何密码通过 GCM 认证块验证（TLF2 空文件不含认证块），
+            // 会导致「无法移除保护 / 无法改密」。空文件无加密意义，直接在入口拒绝。
+            if (new FileInfo(path).Length == 0) throw new InvalidOperationException("空文件无需加密，请选择一个包含内容的文件。");
 
             bool isExe = IsExeKind(path);
             var keys = TideCore.LockKeys(password);
@@ -180,8 +183,20 @@ namespace TideLock
                 }
 
                 proc.WaitForExit();
-                WaitForSameNamedProcesses(path);   // 托盘/单实例类应用：句柄提前退出时继续等真正的进程
-                WaitFileUnlocked(path);            // 等文件句柄释放，避免重封/回填看门时被占用
+                if (isExe)
+                {
+                    WaitForSameNamedProcesses(path);   // 托盘/单实例类应用：句柄提前退出时继续等真正的进程
+                    WaitFileUnlocked(path);            // 等文件句柄释放，避免重封/回填看门时被占用
+                }
+                else
+                {
+                    // 普通文件：ShellExecute 返回的常是"启动器中转进程"，会立刻退出，
+                    // 而真正的关联程序可能还没来得及对文件加锁。若此刻直接重封，
+                    // 用户刚打开正在查看/编辑的文件就会被加密。给一个宽限期 + 连续独占确认。
+                    status?.Invoke("已打开，等待查看窗口关闭后自动重新封印…");
+                    System.Threading.Thread.Sleep(1500);
+                    WaitFileUnlockedStable(path);
+                }
                 status?.Invoke("查看完毕，正在重新封印…");
                 Reseed(keys, path, vaultPath, progress);
                 if (!isExe) { File.Delete(path); try { File.Delete(pending); } catch { } }   // 普通文件：重新封印后移除原位文件并清标记
@@ -249,6 +264,32 @@ namespace TideLock
             }
         }
 
+        /// <summary>
+        /// 普通文件专用：要求文件"连续多次可独占"才判定关联程序已真正关闭，
+        /// 避免启动器中转进程退出后、关联程序尚未加锁的竞态窗口导致误封。
+        /// </summary>
+        static void WaitFileUnlockedStable(string path, int timeoutMs = 12 * 60 * 60 * 1000)
+        {
+            const int needStable = 3;        // 连续 3 次探测通过
+            const int probeGapMs = 400;      // 探测间隔
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            int stable = 0;
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                bool free = false;
+                try
+                {
+                    using (var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { free = true; }
+                }
+                catch (FileNotFoundException) { return; }
+                catch (DirectoryNotFoundException) { return; }
+                catch { }
+                stable = free ? stable + 1 : 0;
+                if (stable >= needStable) return;
+                System.Threading.Thread.Sleep(probeGapMs);
+            }
+        }
+
         static void TryRestoreStub(string path, string pending)
         {
             var stub = StubTemplatePath;
@@ -260,23 +301,39 @@ namespace TideLock
         static void RestoreTo(TideKeys keys, string vaultPath, string targetPath, Action<long, long> progress)
         {
             var tmp = targetPath + ".tideunlock.tmp";
-            TideVault.OpenFile(keys, vaultPath, tmp, progress);
-            if (File.Exists(targetPath)) File.Delete(targetPath);
-            File.Move(tmp, targetPath);
+            try
+            {
+                TideVault.OpenFile(keys, vaultPath, tmp, progress);
+                if (File.Exists(targetPath)) File.Delete(targetPath);
+                File.Move(tmp, targetPath);
+                tmp = null;   // 移动成功，tmp 已不存在
+            }
+            finally
+            {
+                // 关键：解密产物是明文。任何中途失败（封印损坏/磁盘满/被占用）都必须
+                // 抹掉残留的临时明文，绝不允许它留在磁盘上。
+                if (tmp != null)
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
         }
 
         // 流式重新封印（原位内容 → 覆盖 vault）
         static void Reseed(TideKeys keys, string path, string vaultPath, Action<long, long> progress)
         {
             var tmp = vaultPath + ".sealing.tmp";
-            TideVault.SealFile(keys, path, tmp, progress);
             try
             {
+                TideVault.SealFile(keys, path, tmp, progress);
                 if (File.Exists(vaultPath)) File.Replace(tmp, vaultPath, null);   // 原子替换，避免"旧封印已删、新封印没写进去"
                 else File.Move(tmp, vaultPath);
+                tmp = null;
             }
-            catch (PlatformNotSupportedException) { File.Copy(tmp, vaultPath, true); try { File.Delete(tmp); } catch { } }
-            catch (IOException) { File.Copy(tmp, vaultPath, true); try { File.Delete(tmp); } catch { } }
+            catch (PlatformNotSupportedException) { File.Copy(tmp, vaultPath, true); }
+            catch (IOException) { File.Copy(tmp, vaultPath, true); }
+            finally
+            {
+                if (tmp != null) try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
             Integrity.WriteMarker(vaultPath);
         }
 

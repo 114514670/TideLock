@@ -10,7 +10,7 @@ namespace TideLock
         public string MasterPassword;
         public bool Success;
 
-        public FirstRunWindow() { InitializeComponent(); Opened += (_, _) => Pw1.Focus(); }
+        public FirstRunWindow() { InitializeComponent(); PasswordReveal.Attach(Pw1); PasswordReveal.Attach(Pw2); Opened += (_, _) => Pw1.Focus(); }
 
         void OnPwChanged(object s, TextChangedEventArgs e) => StrengthL.Text = PwStrength.Assess(Pw1.Text);
 
