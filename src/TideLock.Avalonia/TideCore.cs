@@ -148,7 +148,10 @@ namespace TideLock
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TideKeys> _keyCache = new();
         public static int CachedKeyCount => _keyCache.Count;
 
-        public static byte[] SiteSalt => Encoding.ASCII.GetBytes("CYH-SITE-TIDE3-SALT!");   // 20B，与站点同源
+        // 20B，与站点同源。缓存为只读实例：此前每次调用都 new 一个数组，
+        // 而封印/解封/派生会多次读取它（尤其流式每块头部），改为一次性分配避免高频 GC 压力。
+        static readonly byte[] _siteSalt = Encoding.ASCII.GetBytes("CYH-SITE-TIDE3-SALT!");
+        public static byte[] SiteSalt => _siteSalt;  
 
         public static TideKeys SubKeys(string password, byte[] salt)
         {

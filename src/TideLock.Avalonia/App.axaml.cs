@@ -143,7 +143,7 @@ namespace TideLock
             }
             catch { }
         }
-        public const string Version = "4.2.0";
+        public const string Version = "4.2.1";
 
         void InstallGlobalErrorHandlers()
         {

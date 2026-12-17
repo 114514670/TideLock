@@ -71,6 +71,9 @@ namespace TideLock
             if (head[4] != 1) throw new CryptographicException("不支持的 TLF2 版本");
             long len = head[5] | (long)head[6] << 8 | (long)head[7] << 16 | (long)head[8] << 24 | (long)head[9] << 32 | (long)head[10] << 40 | (long)head[11] << 48 | (long)head[12] << 56;
             int nameLen = head[13] | head[14] << 8;
+            // 头部必须容纳 15(固定) + nameLen + 28(ivBase12+salt16)，否则是畸形封印，
+            // 用明确的 CryptographicException 拒绝，避免 Slice 越界抛含义不明的异常。
+            if (nameLen < 0 || (long)15 + nameLen + 28 > head.Length) throw new CryptographicException("封印头损坏");
             var name = System.Text.Encoding.UTF8.GetString(head.Slice(15, nameLen));
             var p = new ParsedHeader { OrigLen = len, Name = name, HeaderLen = 15 + nameLen + 28 };
             head.Slice(15 + nameLen, 12).CopyTo(p.IvBase);
@@ -78,9 +81,9 @@ namespace TideLock
         }
 
         // 块 AAD：TL2A | 块号(8) | 总长(8) | 名字
-        static byte[] ChunkAad(long chunkIndex, long origLen, string name)
+        // 文件名 UTF8 字节由调用方预计算一次（大文件每 4MiB 一块，避免逐块重复编码/分配）
+        static byte[] ChunkAad(long chunkIndex, long origLen, byte[] nb)
         {
-            var nb = System.Text.Encoding.UTF8.GetBytes(name);
             var a = new byte[4 + 8 + 8 + nb.Length];
             a[0] = (byte)'T'; a[1] = (byte)'L'; a[2] = (byte)'2'; a[3] = (byte)'A';
             a[4] = (byte)(chunkIndex & 0xFF); a[5] = (byte)(chunkIndex >> 8 & 0xFF); a[6] = (byte)(chunkIndex >> 16 & 0xFF); a[7] = (byte)(chunkIndex >> 24 & 0xFF);
@@ -110,6 +113,7 @@ namespace TideLock
 
             var buf = new byte[ChunkSize];
             var w = new Whitener(keys.Drift1);
+            var nameBytes = System.Text.Encoding.UTF8.GetBytes(name);   // 预计算一次，逐块复用
             long done = 0, chunkIndex = 0;
             using (var gcm = new TideGcm(keys.Aes1))
             {
@@ -120,7 +124,7 @@ namespace TideLock
                     w.Xor(span, done);                    // 白化层（位置对齐）
                     var ct = new byte[r];
                     var tag = new byte[16];
-                    gcm.Encrypt(ChunkIv(ivBase, chunkIndex), span, ct, tag, ChunkAad(chunkIndex, total, name));
+                    gcm.Encrypt(ChunkIv(ivBase, chunkIndex), span, ct, tag, ChunkAad(chunkIndex, total, nameBytes));
                     var lb = new byte[4];
                     lb[0] = (byte)(r & 0xFF); lb[1] = (byte)(r >> 8 & 0xFF); lb[2] = (byte)(r >> 16 & 0xFF); lb[3] = (byte)(r >> 24 & 0xFF);
                     dst.Write(lb, 0, 4);
@@ -138,6 +142,7 @@ namespace TideLock
         {
             var w = new Whitener(keys.Drift1);
             var buf = new byte[ChunkSize];
+            var nameBytes = System.Text.Encoding.UTF8.GetBytes(h.Name);   // 预计算一次，逐块复用
             long done = 0, chunkIndex = 0;
             using (var gcm = new TideGcm(keys.Aes1))
             {
@@ -150,7 +155,7 @@ namespace TideLock
                     var ct = new byte[len]; var tag = new byte[16];
                     if (ReadExactly(body, ct, len) != len || ReadExactly(body, tag, 16) != 16) throw new CryptographicException("封印数据不完整");
                     var pt = new byte[len];
-                    gcm.Decrypt(ChunkIv(h.IvBase, chunkIndex), ct, tag, pt, ChunkAad(chunkIndex, h.OrigLen, h.Name));
+                    gcm.Decrypt(ChunkIv(h.IvBase, chunkIndex), ct, tag, pt, ChunkAad(chunkIndex, h.OrigLen, nameBytes));
                     w.Xor(pt, done);
                     dst.Write(pt, 0, len);
                     done += len; chunkIndex++;
@@ -175,7 +180,7 @@ namespace TideLock
                 using (var gcm = new TideGcm(keys.Aes1))
                 {
                     var pt = new byte[len];
-                    gcm.Decrypt(ChunkIv(h.IvBase, 0), ct, tag, pt, ChunkAad(0, h.OrigLen, h.Name));
+                    gcm.Decrypt(ChunkIv(h.IvBase, 0), ct, tag, pt, ChunkAad(0, h.OrigLen, System.Text.Encoding.UTF8.GetBytes(h.Name)));
                 }
                 return true;
             }

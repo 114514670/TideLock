@@ -51,8 +51,8 @@
 #define RX (W_MAIN - 40)
 #define TRAILER_MAGIC "TLPK1"
 #define TRAILER_SIZE 13
-#define VER_TEXT "v4.2"
-#define APP_VER   "4.2.0"
+#define VER_TEXT "v4.2.1"
+#define APP_VER   "4.2.1"
 
 enum { PAGE_WELCOME, PAGE_PROGRESS, PAGE_DONE,
        PAGE_U_CONFIRM, PAGE_U_DONE };
