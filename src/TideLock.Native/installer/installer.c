@@ -4,7 +4,8 @@
      - 左侧 NavigationRail（品牌 + 版本）
      - 右侧内容区：h1 标题 / tonal 卡片 / filled 路径框 / pill 按钮 / MD3 进度
    - payload（ZIP）附加在自身尾部: payload/net6/… payload/net10/… payload/stub_template.exe
-   - 自动检测系统：Win7/8/8.1 → net6；Win10/11 → net10
+   - 自动检测系统：Win7/8/8.1/Win10 → net6；Win11(build>=22000) → net10
+     （.NET 10 不支持普通 Win10 家庭/专业版，避免"不适用于此系统"）
    - 用户级安装（HKCU，无需管理员）；--uninstall 卸载
    ============================================================ */
 #ifndef UNICODE
@@ -51,8 +52,8 @@
 #define RX (W_MAIN - 40)
 #define TRAILER_MAGIC "TLPK1"
 #define TRAILER_SIZE 13
-#define VER_TEXT "v4.2.1"
-#define APP_VER   "4.2.1"
+#define VER_TEXT "v4.2.2"
+#define APP_VER   "4.2.2"
 
 enum { PAGE_WELCOME, PAGE_PROGRESS, PAGE_DONE,
        PAGE_U_CONFIRM, PAGE_U_DONE };
@@ -123,12 +124,20 @@ static void DetectOS()
         GetVersionExW(&ov);
         vi.dwMajorVersion = ov.dwMajorVersion; vi.dwMinorVersion = ov.dwMinorVersion;
     }
-    if (vi.dwMajorVersion == 10) _snwprintf(g_osName, 64, L"Windows 10 / 11");
+    /* Win11 的内核主版本仍是 10.0，需以 build >= 22000 区分。
+       关键修复：.NET 10 仅支持 Windows 10 LTSC/Enterprise 版，普通 Win10 家庭/专业版
+       运行 .NET 10 自包含程序会被系统拒绝（提示"不适用于此系统"）。
+       因此 Win7/8/8.1/Win10 统一走 .NET 6 兼容版，只有 Win11 才走 .NET 10 现代版。 */
+    if (vi.dwMajorVersion == 10)
+    {
+        if (vi.dwBuildNumber >= 22000) wcscpy(g_osName, L"Windows 11");
+        else _snwprintf(g_osName, 64, L"Windows 10 (build %lu)", vi.dwBuildNumber);
+    }
     else if (vi.dwMajorVersion == 6 && vi.dwMinorVersion == 3) wcscpy(g_osName, L"Windows 8.1");
     else if (vi.dwMajorVersion == 6 && vi.dwMinorVersion == 2) wcscpy(g_osName, L"Windows 8");
     else if (vi.dwMajorVersion == 6 && vi.dwMinorVersion == 1) wcscpy(g_osName, L"Windows 7");
     else _snwprintf(g_osName, 64, L"Windows %lu.%lu", vi.dwMajorVersion, vi.dwMinorVersion);
-    g_isWin7Class = (vi.dwMajorVersion < 10);
+    g_isWin7Class = !(vi.dwMajorVersion == 10 && vi.dwBuildNumber >= 22000);
 }
 
 /* ---------------- payload 加载（尾部 ZIP）---------------- */
