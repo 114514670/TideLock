@@ -117,7 +117,7 @@ begin
     Packed := 0;
 end;
 
-procedure InspectUninstallRoot(const RootKey: HKEY; const BaseKey: String);
+procedure InspectUninstallRoot(const RootKey: Integer; const BaseKey: String);
 var
   Names: TArrayOfString;
   I: Integer;
