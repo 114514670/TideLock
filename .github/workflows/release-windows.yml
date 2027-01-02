@@ -3,7 +3,7 @@ name: Release TideLock Windows (.exe)
 on:
   push:
     tags:
-      - 'v6.1.0'
+      - 'v*'
   workflow_dispatch:
     inputs:
       flutter_version:
@@ -206,6 +206,44 @@ jobs:
           $sums | Out-File -FilePath 'dist\SHA256SUMS.txt' -Encoding ascii
           Get-ChildItem 'dist' | Format-Table Name, Length
 
+      - name: Verify install, upgrade detection and clean uninstall on real Windows
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path (Join-Path (Get-Location) 'dist\TideLock-*.exe')).Path
+          $testDir = Join-Path $env:TEMP 'TideLockInstallerTest'
+          if (Test-Path $testDir) { Remove-Item $testDir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $testDir | Out-Null
+
+          Write-Host '[1/4] Fresh silent install'
+          $p1 = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/NORESTART', "/DIR=$testDir") -Wait -PassThru
+          if ($p1.ExitCode -ne 0) { throw "Fresh install failed: $($p1.ExitCode)" }
+          if (-not (Test-Path "$testDir\tide_lock.exe")) { throw 'Installed exe missing' }
+          if (-not (Test-Path "$testDir\unins000.exe")) { throw 'Inno uninstaller missing' }
+
+          Write-Host '[2/4] Run newer installer on installed app (upgrade path)'
+          $p2 = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/NORESTART') -Wait -PassThru
+          if ($p2.ExitCode -ne 0) { throw "Upgrade install failed: $($p2.ExitCode)" }
+          if (-not (Test-Path "$testDir\unins000.exe")) { throw 'Uninstaller lost after upgrade' }
+
+          Write-Host '[3/4] Simulate legacy C# installer leftovers and verify cleanup'
+          $legacyUninst = Join-Path $testDir 'uninstall.exe'
+          Set-Content -Path $legacyUninst -Value 'legacy-csharp-uninstaller-stub' -Encoding ascii
+          $legacyKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TideLock'
+          New-Item -Path $legacyKey -Force | Out-Null
+          Set-ItemProperty -Path $legacyKey -Name 'DisplayName' -Value 'TideLock 潮汐应用锁'
+          Set-ItemProperty -Path $legacyKey -Name 'DisplayVersion' -Value '4.2.2'
+          Set-ItemProperty -Path $legacyKey -Name 'UninstallString' -Value "`"$legacyUninst`" --uninstall"
+          $p3 = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/NORESTART') -Wait -PassThru
+          if ($p3.ExitCode -ne 0) { throw "Legacy upgrade failed: $($p3.ExitCode)" }
+          if (Test-Path $legacyUninst) { throw 'Legacy uninstall.exe was not removed' }
+          if (Test-Path $legacyKey) { throw 'Legacy uninstall registry key was not removed' }
+
+          Write-Host '[4/4] Uninstall via unins000.exe (must not trigger installer)'
+          $p4 = Start-Process -FilePath "$testDir\unins000.exe" -ArgumentList @('/VERYSILENT', '/NORESTART') -Wait -PassThru
+          if ($p4.ExitCode -ne 0) { throw "Uninstall failed: $($p4.ExitCode)" }
+          if (Test-Path "$testDir\tide_lock.exe") { throw 'Uninstall left program files behind' }
+          Write-Host 'Installer lifecycle verification PASSED'
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -221,7 +259,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.release_tag }}
-          name: TideLock 6.1.0 — Windows 标准安装包版
+          name: TideLock ${{ steps.ver.outputs.app_version }} — Windows 标准安装包版
           body_path: README-release-body.md
           files: |
             dist/*.exe
