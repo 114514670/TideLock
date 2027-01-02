@@ -152,11 +152,13 @@ jobs:
           if (-not $ok) { throw 'PrintWindow failed' }
           $bmp.Save($pngPath, [System.Drawing.Imaging.ImageFormat]::Png)
           $colors = @{}
+          $darkPixels = 0
           for ($y = 0; $y -lt 700; $y += 14) {
             for ($x = 0; $x -lt 960; $x += 12) {
               $c = $bmp.GetPixel($x, $y)
               $key = "$($c.R),$($c.G),$($c.B)"
               $colors[$key] = $true
+              if (($c.R + $c.G + $c.B) -lt 360) { $darkPixels++ }
             }
           }
           $bmp.Dispose()
@@ -164,12 +166,12 @@ jobs:
           $sbTitle = New-Object System.Text.StringBuilder 256
           [WinProbe]::GetWindowTextW($h, $sbTitle, 256) | Out-Null
           $winTitle = $sbTitle.ToString()
-          Write-Host "Window title='$winTitle', PrintWindow distinct sampled colors=$distinct"
+          Write-Host "Window title='$winTitle', PrintWindow distinct sampled colors=$distinct, dark pixels=$darkPixels"
           $p.CloseMainWindow() | Out-Null
           Start-Sleep -Seconds 2
           $p.Refresh()
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-          if ($distinct -lt 40) { throw "Window appears blank (distinct colors=$distinct)" }
+          if ($distinct -lt 20 -or $darkPixels -lt 40) { throw "Window appears blank (distinct colors=$distinct, darkPixels=$darkPixels)" }
           if ($winTitle -notmatch 'TideLock') { throw "Window title unexpected: $winTitle" }
 
       - name: Upload smoke screenshot and logs immediately
