@@ -1,0 +1,231 @@
+name: Release TideLock Windows (.exe)
+
+on:
+  push:
+    tags:
+      - 'v6.1.0'
+  workflow_dispatch:
+    inputs:
+      flutter_version:
+        description: 'Flutter SDK version（默认读取 tool/flutter_sdk_version.txt）'
+        required: false
+        default: ''
+      publish_tag:
+        description: '将产物上传到指定 tag 的 Release（如 v6.1.0）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-tide-flutter-${{ github.ref_name }}-${{ github.event.inputs.publish_tag }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Resolve Flutter & app version
+        id: ver
+        shell: pwsh
+        run: |
+          $fv = '${{ github.event.inputs.flutter_version }}'
+          if (-not $fv) {
+            if (Test-Path 'tool/flutter_sdk_version.txt') {
+              $fv = (Get-Content 'tool/flutter_sdk_version.txt' -Raw).Trim()
+            } else {
+              $fv = '3.22.3'
+            }
+          }
+          $pub = Get-Content 'pubspec.yaml' -Raw
+          if ($pub -notmatch '(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+)') {
+            throw 'pubspec.yaml missing semantic version'
+          }
+          $appv = $Matches[1]
+          "flutter_version=$fv" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "app_version=$appv" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $tag = ''
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $tag = '${{ github.ref_name }}'
+          } elseif ('${{ github.event.inputs.publish_tag }}') {
+            $tag = '${{ github.event.inputs.publish_tag }}'
+          }
+          "release_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Flutter=$fv App=$appv Tag=$tag"
+
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.ver.outputs.flutter_version }}
+          channel: stable
+          cache: true
+
+      - name: Pub get & tests
+        shell: pwsh
+        run: |
+          flutter config --no-analytics
+          flutter pub get
+          flutter test --no-pub
+
+      - name: Build Windows Release
+        id: build
+        shell: pwsh
+        run: |
+          flutter build windows --release --no-pub
+          $relDir = ''
+          foreach ($cand in @('build\windows\x64\runner\Release', 'build\windows\runner\Release')) {
+            if (Test-Path "$cand\tide_lock.exe") { $relDir = (Resolve-Path $cand).Path; break }
+          }
+          if (-not $relDir) { throw 'tide_lock.exe not found in Release folder' }
+          # Win7 UCRT PathCch API Set 兼容 DLL（Win10/11 优先用系统 API Set，不受影响）
+          if (Test-Path 'installer\win7_compat\api-ms-win-core-path-l1-1-0.dll') {
+            Copy-Item 'installer\win7_compat\api-ms-win-core-path-l1-1-0.dll' -Destination $relDir -Force
+          }
+          "rel_dir=$relDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Smoke test app on real Windows & non-blank pixel assertion
+        shell: pwsh
+        run: |
+          $relDir = '${{ steps.build.outputs.rel_dir }}'
+          $exe = Join-Path $relDir 'tide_lock.exe'
+          $outDir = Join-Path (Get-Location) 'dist'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $so = Join-Path $outDir 'smoke_stdout.txt'
+          $se = Join-Path $outDir 'smoke_stderr.txt'
+          # 无参数启动，工作目录显式设为 Release 目录
+          $p = Start-Process -FilePath $exe -WorkingDirectory $relDir -RedirectStandardOutput $so -RedirectStandardError $se -PassThru
+          Start-Sleep -Seconds 14
+          Add-Type @"
+          using System;
+          using System.Text;
+          using System.Runtime.InteropServices;
+          public class WinProbe {
+            public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint flags);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr hWnd, StringBuilder sb, int maxCount);
+            public static IntPtr FindByPid(int targetPid) {
+              IntPtr found = IntPtr.Zero;
+              EnumWindows((h, l) => {
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (pid == (uint)targetPid && IsWindowVisible(h)) { found = h; return false; }
+                return true;
+              }, IntPtr.Zero);
+              return found;
+            }
+          }
+          "@
+          $p.Refresh()
+          if ($p.HasExited) {
+            $errTxt = if (Test-Path $se) { Get-Content $se -Raw } else { '' }
+            $outTxt = if (Test-Path $so) { Get-Content $so -Raw } else { '' }
+            throw "App exited early code=$($p.ExitCode). stdout=$outTxt stderr=$errTxt"
+          }
+          $h = $p.MainWindowHandle
+          if ($h -eq [IntPtr]::Zero) { $h = [WinProbe]::FindByPid($p.Id) }
+          if ($h -eq [IntPtr]::Zero) { throw "No visible window found for pid=$($p.Id)" }
+          [WinProbe]::ShowWindow($h, 9) | Out-Null
+          [WinProbe]::MoveWindow($h, 20, 20, 960, 700, $true) | Out-Null
+          [WinProbe]::SetForegroundWindow($h) | Out-Null
+          Start-Sleep -Seconds 5
+
+          $pngPath = Join-Path $outDir ('windows-native-smoke-' + '${{ steps.ver.outputs.app_version }}' + '.png')
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap 960, 700
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $hdc = $g.GetHdc()
+          $ok = [WinProbe]::PrintWindow($h, $hdc, 2)
+          $g.ReleaseHdc($hdc)
+          $g.Dispose()
+          if (-not $ok) { throw 'PrintWindow failed' }
+          $bmp.Save($pngPath, [System.Drawing.Imaging.ImageFormat]::Png)
+          $colors = @{}
+          for ($y = 0; $y -lt 700; $y += 14) {
+            for ($x = 0; $x -lt 960; $x += 12) {
+              $c = $bmp.GetPixel($x, $y)
+              $key = "$($c.R),$($c.G),$($c.B)"
+              $colors[$key] = $true
+            }
+          }
+          $bmp.Dispose()
+          $distinct = $colors.Count
+          $sbTitle = New-Object System.Text.StringBuilder 256
+          [WinProbe]::GetWindowTextW($h, $sbTitle, 256) | Out-Null
+          $winTitle = $sbTitle.ToString()
+          Write-Host "Window title='$winTitle', PrintWindow distinct sampled colors=$distinct"
+          $p.CloseMainWindow() | Out-Null
+          Start-Sleep -Seconds 2
+          $p.Refresh()
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          if ($distinct -lt 40) { throw "Window appears blank (distinct colors=$distinct)" }
+          if ($winTitle -notmatch 'TideLock') { throw "Window title unexpected: $winTitle" }
+
+      - name: Upload smoke screenshot and logs immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-${{ steps.ver.outputs.app_version }}
+          path: |
+            dist/windows-native-smoke-*.png
+            dist/smoke_stdout.txt
+            dist/smoke_stderr.txt
+          if-no-files-found: warn
+
+      - name: Package Inno Setup installer and portable zip
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source } else { throw 'ISCC.exe not found after install' }
+          }
+          $relDir = '${{ steps.build.outputs.rel_dir }}'
+          $appv = '${{ steps.ver.outputs.app_version }}'
+          & $iscc "/DReleaseDir=$relDir" "/DMyAppVersion=$appv" 'installer.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with code $LASTEXITCODE" }
+          Compress-Archive -Path "$relDir\*" -DestinationPath "dist\TideLock-$appv-win64-portable.zip" -Force
+          $sums = Get-ChildItem 'dist' -File | Where-Object { $_.Extension -in '.exe', '.zip' } | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          }
+          $sums | Out-File -FilePath 'dist\SHA256SUMS.txt' -Encoding ascii
+          Get-ChildItem 'dist' | Format-Table Name, Length
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TideLock-${{ steps.ver.outputs.app_version }}-windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create / update GitHub Release with Windows installer
+        if: steps.ver.outputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.release_tag }}
+          name: TideLock 6.1.0 — Windows 标准安装包版
+          body_path: README-release-body.md
+          files: |
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256SUMS.txt
+            dist/windows-native-smoke-*.png
+          fail_on_unmatched_files: true

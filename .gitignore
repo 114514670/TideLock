@@ -1,0 +1,23 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+pubspec.lock
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+.idea/
+*.iml
+
+# Windows
+windows/flutter/ephemeral/
+windows/runner/Release/
+windows/x64/
+*.vcxproj.user
+
+# Linux
+linux/flutter/ephemeral/
+
+# Local artifacts
+screenshots/*.png
+dist/
